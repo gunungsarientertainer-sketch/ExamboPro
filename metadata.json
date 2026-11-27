@@ -1,0 +1,10 @@
+{
+  "name": "ExambroPro",
+  "description": "Strict kiosk-mode school examination client connected to ExamFlow Pro with QR verification, server-synced timer, auto-save, and anti-cheat lockdown.",
+  "requestFramePermissions": [
+    "CAMERA"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,710 @@
+package com.example.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Password
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.WarningAmber
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.model.PackagePreview
+import com.example.security.DeviceSecurityReport
+import com.example.ui.EntryMode
+import com.example.ui.ExamStage
+import com.example.ui.components.QrScannerView
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.NavyHeaderBottom
+import com.example.ui.theme.NavyHeaderTop
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun EntryScreen(
+    state: ExamStage.Entry,
+    isConnected: Boolean,
+    securityReport: DeviceSecurityReport?,
+    onEntryModeSelected: (EntryMode) -> Unit,
+    onTokenChanged: (String) -> Unit,
+    onResolveToken: () -> Unit,
+    onQrScanned: (String) -> Unit,
+    onResumeScanner: () -> Unit,
+    onClearPackage: () -> Unit,
+    onNisChanged: (String) -> Unit,
+    onPinChanged: (String) -> Unit,
+    onVerifyAndStart: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val focusManager = LocalFocusManager.current
+    var pinVisible by remember { mutableStateOf(false) }
+    val scrollState = rememberScrollState()
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .imePadding()
+            .verticalScroll(scrollState)
+            .navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        // Branded Dark Navy Kiosk Header
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(NavyHeaderTop, NavyHeaderBottom)
+                    )
+                )
+                .statusBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier.widthIn(max = 620.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF2563EB).copy(alpha = 0.22f))
+                            .border(1.dp, Color(0xFF60A5FA).copy(alpha = 0.4f), RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Security,
+                            contentDescription = "Logo ExambroPro",
+                            tint = Color(0xFF93C5FD),
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "ExambroPro",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = Color.White
+                        )
+                        Text(
+                            text = "ExamFlow Pro · Klien Ujian Mode Kiosk",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF94A3B8)
+                        )
+                    }
+                }
+
+                // Device Readiness Badges
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    ReadinessChip(
+                        icon = if (isConnected) Icons.Filled.Wifi else Icons.Filled.WifiOff,
+                        label = if (isConnected) "Server Terhubung" else "Offline",
+                        containerColor = if (isConnected) Color(0xFF065F46) else Color(0xFF991B1B),
+                        contentColor = Color.White
+                    )
+                    ReadinessChip(
+                        icon = Icons.Filled.Lock,
+                        label = securityReport?.lockTaskLabel ?: "Kiosk Siap",
+                        containerColor = Color(0xFF1E3A8A),
+                        contentColor = Color(0xFFDBEAFE)
+                    )
+                    if (securityReport?.isDebuggerOrAdbActive == true || securityReport?.isEmulator == true) {
+                        val envNote = buildString {
+                            if (securityReport.isDebuggerOrAdbActive) append("USB Debug Aktif")
+                            if (securityReport.isDebuggerOrAdbActive && securityReport.isEmulator) append(" · ")
+                            if (securityReport.isEmulator) append("Emulator")
+                        }
+                        ReadinessChip(
+                            icon = Icons.Filled.WarningAmber,
+                            label = envNote,
+                            containerColor = Color(0xFF92400E),
+                            contentColor = Color(0xFFFEF3C7)
+                        )
+                    } else {
+                        ReadinessChip(
+                            icon = Icons.Filled.VerifiedUser,
+                            label = "Perangkat Aman",
+                            containerColor = Color(0xFF1E293B),
+                            contentColor = Color(0xFFCBD5E1)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Main Centered Content Container (Tablet & Handheld responsive)
+        Column(
+            modifier = Modifier
+                .widthIn(max = 620.dp)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            if (!isConnected) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.WifiOff,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Text(
+                            text = "Tidak ada koneksi internet. Pastikan Wi-Fi atau data seluler aktif untuk verifikasi ujian.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+            }
+
+            // Step 1: QR Code or Manual Token
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "1. Pilih Metode Masuk Ujian",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = state.entryMode == EntryMode.QR_SCAN,
+                            onClick = { onEntryModeSelected(EntryMode.QR_SCAN) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("tab_scan_qr")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.QrCodeScanner,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Scan QR")
+                        }
+
+                        SegmentedButton(
+                            selected = state.entryMode == EntryMode.MANUAL_TOKEN,
+                            onClick = { onEntryModeSelected(EntryMode.MANUAL_TOKEN) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("tab_manual_token")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Key,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Token Manual")
+                        }
+                    }
+
+                    if (state.entryMode == EntryMode.QR_SCAN) {
+                        QrScannerView(
+                            isPaused = state.isScannerPaused,
+                            onQrDetected = onQrScanned,
+                            onResumeScan = onResumeScanner
+                        )
+                        Text(
+                            text = "Mendukung QR tautan (?token=...) maupun QR terenkripsi ExamFlow.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = state.tokenInput,
+                                onValueChange = onTokenChanged,
+                                label = { Text("Token Ujian (cth. MTK8A1)") },
+                                singleLine = true,
+                                textStyle = TextStyle(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp,
+                                    letterSpacing = 2.sp
+                                ),
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.Characters,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        focusManager.clearFocus()
+                                        onResolveToken()
+                                    }
+                                ),
+                                trailingIcon = {
+                                    if (state.tokenInput.isNotEmpty()) {
+                                        IconButton(
+                                            onClick = { onTokenChanged("") },
+                                            modifier = Modifier.testTag("clear_token_button")
+                                        ) {
+                                            Icon(Icons.Filled.Clear, contentDescription = "Hapus token")
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("token_input")
+                            )
+
+                            Button(
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onResolveToken()
+                                },
+                                enabled = !state.isResolvingPackage && state.tokenInput.isNotBlank(),
+                                modifier = Modifier
+                                    .padding(top = 6.dp)
+                                    .heightIn(min = 52.dp)
+                                    .testTag("resolve_token_button")
+                            ) {
+                                if (state.isResolvingPackage) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                } else {
+                                    Text("Cek")
+                                }
+                            }
+                        }
+                    }
+
+                    if (state.isResolvingPackage && state.entryMode == EntryMode.QR_SCAN) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                            Text(
+                                text = "Memvalidasi paket ujian dari QR...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    AnimatedVisibility(visible = state.resolveError != null) {
+                        ErrorBanner(message = state.resolveError.orEmpty())
+                    }
+                }
+            }
+
+            // Package Preview Card
+            AnimatedVisibility(
+                visible = state.resolvedPackage != null,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                state.resolvedPackage?.let { pkg ->
+                    PackagePreviewCard(
+                        pkg = pkg,
+                        onClear = onClearPackage
+                    )
+                }
+            }
+
+            // Step 2: Student Identity Verification
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                shape = RoundedCornerShape(18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Text(
+                        text = "2. Verifikasi Identitas Peserta",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+
+                    OutlinedTextField(
+                        value = state.nisInput,
+                        onValueChange = onNisChanged,
+                        label = { Text("Nomor Induk Siswa (NIS)") },
+                        leadingIcon = {
+                            Icon(Icons.Filled.Badge, contentDescription = null)
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 16.sp
+                        ),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Next
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("nis_input")
+                    )
+
+                    OutlinedTextField(
+                        value = state.pinInput,
+                        onValueChange = onPinChanged,
+                        label = { Text("PIN Semester") },
+                        leadingIcon = {
+                            Icon(Icons.Filled.Password, contentDescription = null)
+                        },
+                        trailingIcon = {
+                            IconButton(
+                                onClick = { pinVisible = !pinVisible },
+                                modifier = Modifier.testTag("toggle_pin_visibility")
+                            ) {
+                                Icon(
+                                    imageVector = if (pinVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                    contentDescription = if (pinVisible) "Sembunyikan PIN" else "Tampilkan PIN"
+                                )
+                            }
+                        },
+                        visualTransformation = if (pinVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Medium,
+                            fontSize = 16.sp,
+                            letterSpacing = 2.sp
+                        ),
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.NumberPassword,
+                            imeAction = ImeAction.Done
+                        ),
+                        keyboardActions = KeyboardActions(
+                            onDone = {
+                                focusManager.clearFocus()
+                                onVerifyAndStart()
+                            }
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pin_input")
+                    )
+
+                    AnimatedVisibility(visible = state.verifyError != null) {
+                        ErrorBanner(message = state.verifyError.orEmpty())
+                    }
+
+                    Button(
+                        onClick = {
+                            focusManager.clearFocus()
+                            onVerifyAndStart()
+                        },
+                        enabled = !state.isVerifying &&
+                            state.resolvedPackage?.isActive == true &&
+                            state.nisInput.isNotBlank() &&
+                            state.pinInput.isNotBlank(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.primary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 54.dp)
+                            .testTag("start_exam_button")
+                    ) {
+                        if (state.isVerifying) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.5.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text("Memverifikasi & Memuat Soal...")
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Mulai / Lanjutkan Ujian",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Dengan menekan Mulai, layar akan masuk ke Mode Kiosk (Screen Pinning). Jangan keluar aplikasi atau melakukan screenshot.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadinessChip(
+    icon: ImageVector,
+    label: String,
+    containerColor: Color,
+    contentColor: Color
+) {
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(999.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PackagePreviewCard(
+    pkg: PackagePreview,
+    onClear: () -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+        ),
+        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(
+                1.5.dp,
+                if (pkg.isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                else MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
+                RoundedCornerShape(18.dp)
+            )
+            .testTag("package_preview_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        imageVector = if (pkg.isActive) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
+                        contentDescription = null,
+                        tint = if (pkg.isActive) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
+                    )
+                    Text(
+                        text = if (pkg.isActive) "Paket Ujian Tervalidasi" else "Paket Tidak Aktif",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (pkg.isActive) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error
+                    )
+                }
+                TextButton(
+                    onClick = onClear,
+                    modifier = Modifier.testTag("change_package_button")
+                ) {
+                    Text("Ganti")
+                }
+            }
+
+            Text(
+                text = pkg.title.ifBlank { "Paket Ujian #${pkg.id}" },
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PackageMetaBadge("Mapel", pkg.subjectName.ifBlank { "-" })
+                PackageMetaBadge("Kelas", pkg.className.ifBlank { "-" })
+                PackageMetaBadge("Durasi", "${pkg.durationMinutes} Menit")
+                PackageMetaBadge("Jumlah Soal", "${pkg.questionCount} Soal")
+                PackageMetaBadge("Batas Pelanggaran", "Maks ${pkg.effectiveMaxViolations}x")
+            }
+        }
+    }
+}
+
+@Composable
+private fun PackageMetaBadge(label: String, value: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun ErrorBanner(message: String) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.ErrorOutline,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onErrorContainer
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer
+            )
+        }
+    }
+}

@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">ExambroPro</string>
+    <string name="subtitle_secure_client">ExamFlow Pro · Klien Ujian Aman</string>
+    <string name="tab_scan_qr">Scan QR</string>
+    <string name="tab_manual_token">Token Manual</string>
+    <string name="label_exam_token">Token Ujian</string>
+    <string name="label_nis">Nomor Induk Siswa (NIS)</string>
+    <string name="label_pin_semester">PIN Semester</string>
+    <string name="btn_check_token">Validasi Token</string>
+    <string name="btn_start_exam">Mulai / Lanjutkan Ujian</string>
+    <string name="btn_submit_exam">Kumpulkan Ujian</string>
+    <string name="btn_check_unlock">Periksa Status Buka Kunci</string>
+    <string name="btn_exit_kiosk">Keluar dari Mode Ujian</string>
+    <string name="locked_title">SESI UJIAN TERKUNCI</string>
+    <string name="locked_subtitle">Pelanggaran integritas ujian terdeteksi. Hubungi pengawas ujian untuk membuka kunci sesi Anda melalui dasbor Live Monitoring.</string>
+    <string name="back_blocked_notice">Tombol Kembali dinonaktifkan selama ujian berlangsung.</string>
+</resources>
