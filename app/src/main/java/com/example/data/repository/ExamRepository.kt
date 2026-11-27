@@ -52,13 +52,16 @@ class ExamRepository(
 
     fun parseQrContent(rawValue: String): QrParseResult {
         val trimmed = rawValue.trim()
-        // Check for ?token=XXXXXX or &token=XXXXXX (including inside URL hash fragments like #/exam?token=XXXXXX)
-        val tokenRegex = Regex("[?&#]token=([A-Za-z0-9_-]+)", RegexOption.IGNORE_CASE)
+        // Check for ?token=XXXXXX, &token=XXXXXX, #token=XXXXXX, or leading token=XXXXXX
+        val tokenRegex = Regex("(?:^|[?&#])token=([^&#\\s]+)", RegexOption.IGNORE_CASE)
         val match = tokenRegex.find(trimmed)
         if (match != null) {
-            return QrParseResult.Token(match.groupValues[1].uppercase())
+            val decoded = java.net.URLDecoder.decode(match.groupValues[1], "UTF-8").trim().uppercase()
+            if (decoded.isNotEmpty()) {
+                return QrParseResult.Token(decoded)
+            }
         }
-        // Check if raw QR is just a short manual token (e.g., 6 alphanumeric chars)
+        // Check if raw QR is just a short manual token (e.g., 4-10 alphanumeric chars, not ef1 payload)
         if (trimmed.matches(Regex("^[A-Za-z0-9]{4,10}$")) && !trimmed.startsWith("ef1", ignoreCase = true)) {
             return QrParseResult.Token(trimmed.uppercase())
         }

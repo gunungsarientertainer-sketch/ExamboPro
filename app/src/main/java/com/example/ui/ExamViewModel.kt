@@ -238,11 +238,17 @@ class ExamViewModel(
                     }
                 }
                 else -> {
+                    val baseError = extractMessage(res)
+                    val detailedError = if (keepScannerPausedOnError) {
+                        "$baseError (Token terbaca: $token)"
+                    } else {
+                        baseError
+                    }
                     updateEntry {
                         copy(
                             isResolvingPackage = false,
                             resolvedPackage = null,
-                            resolveError = extractMessage(res),
+                            resolveError = detailedError,
                             isScannerPaused = keepScannerPausedOnError
                         )
                     }
