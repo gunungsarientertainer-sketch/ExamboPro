@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
                                 onResolveToken = viewModel::resolveManualToken,
                                 onQrScanned = viewModel::onQrScanned,
                                 onResumeScanner = viewModel::resumeQrScanner,
+                                onPauseScanner = viewModel::pauseQrScanner,
                                 onClearPackage = viewModel::clearResolvedPackage,
                                 onNisChanged = viewModel::onNisChanged,
                                 onPinChanged = viewModel::onPinChanged,

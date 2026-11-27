@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -27,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,11 +34,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FlashlightOff
 import androidx.compose.material.icons.filled.FlashlightOn
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -70,9 +73,11 @@ import com.google.mlkit.vision.barcode.common.Barcode
 
 @Composable
 fun QrScannerView(
-    isPaused: Boolean,
+    isCameraOn: Boolean,
+    hasResolvedPackage: Boolean,
     onQrDetected: (String) -> Unit,
-    onResumeScan: () -> Unit,
+    onTurnOnCamera: () -> Unit,
+    onTurnOffCamera: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -139,7 +144,9 @@ fun QrScannerView(
                 Spacer(modifier = Modifier.height(14.dp))
                 Button(
                     onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                    modifier = Modifier.testTag("request_camera_permission_button")
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("request_camera_permission_button")
                 ) {
                     Icon(
                         imageVector = Icons.Filled.QrCodeScanner,
@@ -150,11 +157,73 @@ fun QrScannerView(
                     Text("Izinkan Kamera")
                 }
             }
+        } else if (!isCameraOn) {
+            // Camera hardware is completely unbound when OFF
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (hasResolvedPackage) Color(0xFF065F46) else Color(0xFF1E293B)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (hasResolvedPackage) Icons.Filled.CheckCircle else Icons.Filled.VideocamOff,
+                        contentDescription = null,
+                        tint = if (hasResolvedPackage) Color(0xFF6EE7B7) else Color(0xFF94A3B8),
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = if (hasResolvedPackage) "QR Berhasil Dipindai · Kamera Off" else "Kamera Nonaktif",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (hasResolvedPackage) {
+                        "Kamera dimatikan otomatis. Aktifkan kembali jika ingin memindai QR lain."
+                    } else {
+                        "Tekan tombol di bawah untuk menyalakan kamera dan memindai QR."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFCBD5E1),
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Button(
+                    onClick = onTurnOnCamera,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF2563EB),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("turn_on_camera_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Videocam,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (hasResolvedPackage) "Aktifkan Kamera / Scan Ulang" else "Aktifkan Kamera")
+                }
+            }
         } else {
             CameraPreviewWithAnalyzer(
-                isPaused = isPaused,
                 onQrDetected = onQrDetected,
-                onResumeScan = onResumeScan
+                onTurnOffCamera = onTurnOffCamera
             )
         }
     }
@@ -162,9 +231,8 @@ fun QrScannerView(
 
 @Composable
 private fun CameraPreviewWithAnalyzer(
-    isPaused: Boolean,
     onQrDetected: (String) -> Unit,
-    onResumeScan: () -> Unit
+    onTurnOffCamera: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -184,35 +252,32 @@ private fun CameraPreviewWithAnalyzer(
         }
     }
 
-    DisposableEffect(lifecycleOwner, isPaused) {
+    DisposableEffect(lifecycleOwner) {
         val executor = ContextCompat.getMainExecutor(context)
-        if (!isPaused) {
-            cameraController.setImageAnalysisAnalyzer(
-                executor,
-                MlKitAnalyzer(
-                    listOf(barcodeScanner),
-                    CameraController.COORDINATE_SYSTEM_VIEW_REFERENCED,
-                    executor
-                ) { result ->
-                    val barcodes = result?.getValue(barcodeScanner)
-                    val firstRaw = barcodes?.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
-                    if (!firstRaw.isNullOrBlank()) {
-                        onQrDetected(firstRaw)
-                    }
+        cameraController.setImageAnalysisAnalyzer(
+            executor,
+            MlKitAnalyzer(
+                listOf(barcodeScanner),
+                CameraController.COORDINATE_SYSTEM_VIEW_REFERENCED,
+                executor
+            ) { result ->
+                val barcodes = result?.getValue(barcodeScanner)
+                val firstRaw = barcodes?.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
+                if (!firstRaw.isNullOrBlank()) {
+                    onQrDetected(firstRaw)
                 }
-            )
-        } else {
-            cameraController.clearImageAnalysisAnalyzer()
-        }
+            }
+        )
         cameraController.bindToLifecycle(lifecycleOwner)
         onDispose {
+            cameraController.enableTorch(false)
             cameraController.clearImageAnalysisAnalyzer()
+            cameraController.unbind()
         }
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            cameraController.unbind()
             barcodeScanner.close()
         }
     }
@@ -228,38 +293,7 @@ private fun CameraPreviewWithAnalyzer(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Viewfinder reticle + animated scan line
-        if (!isPaused) {
-            ScannerOverlay(modifier = Modifier.fillMaxSize())
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xB30F172A)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "Pemindaian Dijeda",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = Color.White
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = onResumeScan,
-                        modifier = Modifier.testTag("resume_qr_scan_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Refresh,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Scan Ulang QR")
-                    }
-                }
-            }
-        }
+        ScannerOverlay(modifier = Modifier.fillMaxSize())
 
         // Top controls inside viewfinder
         Row(
@@ -275,31 +309,49 @@ private fun CameraPreviewWithAnalyzer(
                 shape = RoundedCornerShape(999.dp)
             ) {
                 Text(
-                    text = if (isPaused) "QR Terdeteksi" else "Arahkan ke QR Ujian",
+                    text = "Arahkan ke QR Ujian",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                 )
             }
 
-            FilledTonalIconButton(
-                onClick = {
-                    val next = !torchEnabled
-                    torchEnabled = next
-                    cameraController.enableTorch(next)
-                },
-                colors = IconButtonDefaults.filledTonalIconButtonColors(
-                    containerColor = Color(0x990F172A),
-                    contentColor = Color.White
-                ),
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("toggle_torch_button")
-            ) {
-                Icon(
-                    imageVector = if (torchEnabled) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff,
-                    contentDescription = "Lampu kilat kamera"
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalIconButton(
+                    onClick = {
+                        val next = !torchEnabled
+                        torchEnabled = next
+                        cameraController.enableTorch(next)
+                    },
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = Color(0x990F172A),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("toggle_torch_button")
+                ) {
+                    Icon(
+                        imageVector = if (torchEnabled) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff,
+                        contentDescription = "Lampu kilat kamera"
+                    )
+                }
+
+                FilledTonalIconButton(
+                    onClick = onTurnOffCamera,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = Color(0x990F172A),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("turn_off_camera_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.VideocamOff,
+                        contentDescription = "Matikan kamera"
+                    )
+                }
             }
         }
     }

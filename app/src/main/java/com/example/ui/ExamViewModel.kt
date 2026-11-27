@@ -188,11 +188,12 @@ class ExamViewModel(
 
     fun setEntryMode(mode: EntryMode) {
         updateEntry {
+            val shouldPause = mode != EntryMode.QR_SCAN || resolvedPackage != null
             copy(
                 entryMode = mode,
                 resolveError = null,
                 verifyError = null,
-                isScannerPaused = mode != EntryMode.QR_SCAN
+                isScannerPaused = shouldPause
             )
         }
     }
@@ -220,6 +221,10 @@ class ExamViewModel(
 
     fun resumeQrScanner() {
         updateEntry { copy(isScannerPaused = false, resolveError = null) }
+    }
+
+    fun pauseQrScanner() {
+        updateEntry { copy(isScannerPaused = true) }
     }
 
     fun onQrScanned(rawQr: String) {

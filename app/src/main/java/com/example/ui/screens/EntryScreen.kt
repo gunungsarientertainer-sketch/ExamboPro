@@ -116,6 +116,7 @@ fun EntryScreen(
     onResolveToken: () -> Unit,
     onQrScanned: (String) -> Unit,
     onResumeScanner: () -> Unit,
+    onPauseScanner: () -> Unit,
     onClearPackage: () -> Unit,
     onNisChanged: (String) -> Unit,
     onPinChanged: (String) -> Unit,
@@ -324,42 +325,62 @@ fun EntryScreen(
                             selected = state.entryMode == EntryMode.QR_SCAN,
                             onClick = { onEntryModeSelected(EntryMode.QR_SCAN) },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            icon = {},
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("tab_scan_qr")
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.QrCodeScanner,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Scan QR")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.QrCodeScanner,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Scan QR",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
 
                         SegmentedButton(
                             selected = state.entryMode == EntryMode.MANUAL_TOKEN,
                             onClick = { onEntryModeSelected(EntryMode.MANUAL_TOKEN) },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            icon = {},
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("tab_manual_token")
                         ) {
-                            Icon(
-                                imageVector = Icons.Filled.Key,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Token Manual")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Key,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Token Manual",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
 
                     if (state.entryMode == EntryMode.QR_SCAN) {
                         QrScannerView(
-                            isPaused = state.isScannerPaused,
+                            isCameraOn = !state.isScannerPaused,
+                            hasResolvedPackage = state.resolvedPackage != null,
                             onQrDetected = onQrScanned,
-                            onResumeScan = onResumeScanner
+                            onTurnOnCamera = onResumeScanner,
+                            onTurnOffCamera = onPauseScanner
                         )
                         Text(
                             text = "Mendukung QR tautan (?token=...) maupun QR terenkripsi ExamFlow.",
