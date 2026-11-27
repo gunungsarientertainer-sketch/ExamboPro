@@ -7,6 +7,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-release-apk:
     name: Build Release APK
@@ -64,9 +67,22 @@ jobs:
       - name: Run unit tests and build Release APK
         run: gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon
 
-      - name: Upload Release APK
+      - name: Prepare Release APK filename
+        run: cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/ExambroPro-release.apk
+
+      - name: Upload Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: ExambroPro-release-apk
-          path: app/build/outputs/apk/release/app-release.apk
+          path: app/build/outputs/apk/release/ExambroPro-release.apk
           if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.1.${{ github.run_number }}
+          name: ExambroPro v1.1.${{ github.run_number }}
+          body: "Pembaruan otomatis ExambroPro (Build #${{ github.run_number }})."
+          files: app/build/outputs/apk/release/ExambroPro-release.apk
+          make_latest: true

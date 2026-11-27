@@ -3,6 +3,7 @@ package com.example
 import com.example.data.model.ExamSessionResponse
 import com.example.data.model.ResolveResponse
 import com.example.data.model.VerifyResponse
+import com.example.data.remote.AppUpdateChecker
 import com.example.data.remote.NetworkModule
 import com.example.data.repository.ExamRepository
 import com.example.data.repository.QrParseResult
@@ -95,5 +96,13 @@ class ExamContractUnitTest {
         """.trimIndent()
         val resolved = json.decodeFromString<ResolveResponse>(resolveJson)
         assertEquals(20, resolved.packageInfo.questionCount)
+    }
+
+    @Test
+    fun compareVersions_correctlyOrdersSemanticVersions() {
+        assertTrue(AppUpdateChecker.compareVersions("1.1.5", "1.1.0") > 0)
+        assertTrue(AppUpdateChecker.compareVersions("v1.2.0", "1.1.9") > 0)
+        assertEquals(0, AppUpdateChecker.compareVersions("v1.1.3", "1.1.3"))
+        assertTrue(AppUpdateChecker.compareVersions("1.1.2", "1.1.10") < 0)
     }
 }

@@ -14,11 +14,14 @@ android {
   compileSdk { version = release(36) { minorApiLevel = 1 } }
 
   defaultConfig {
+    val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()
+    val githubRepo = System.getenv("GITHUB_REPOSITORY") ?: ""
+
     applicationId = "com.aistudio.exambropro.k7m9qx"
     minSdk = 29
     targetSdk = 35
-    versionCode = 2
-    versionName = "1.0.1"
+    versionCode = if (ciRunNumber != null) 100 + ciRunNumber else 3
+    versionName = if (ciRunNumber != null) "1.1.$ciRunNumber" else "1.1.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -26,6 +29,7 @@ android {
     buildConfigField("String", "SUPABASE_API_KEY", "\"sb_publishable_EAvIfhPXIIc0Vg-sqrekFQ_I32qHVo8\"")
     buildConfigField("String", "EXAMBRO_CLIENT_HEADER", "\"ExambroPro-Android-v1\"")
     buildConfigField("String", "EXAMBRO_CLIENT_KEY", "\"efk_UjianResmi2026_91d4a8c2e7b04f539a6c\"")
+    buildConfigField("String", "GITHUB_REPO", "\"$githubRepo\"")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

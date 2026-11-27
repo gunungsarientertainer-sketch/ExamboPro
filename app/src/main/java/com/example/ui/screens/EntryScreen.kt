@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,12 +42,14 @@ import androidx.compose.material.icons.filled.Password
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -88,6 +91,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.PackagePreview
+import com.example.data.remote.AvailableUpdate
 import com.example.security.DeviceSecurityReport
 import com.example.ui.EntryMode
 import com.example.ui.ExamStage
@@ -102,6 +106,11 @@ fun EntryScreen(
     state: ExamStage.Entry,
     isConnected: Boolean,
     securityReport: DeviceSecurityReport?,
+    availableUpdate: AvailableUpdate?,
+    showUpdateDialog: Boolean,
+    onOpenUpdateDialog: () -> Unit,
+    onDismissUpdateDialog: () -> Unit,
+    onDownloadUpdate: (String) -> Unit,
     onEntryModeSelected: (EntryMode) -> Unit,
     onTokenChanged: (String) -> Unit,
     onResolveToken: () -> Unit,
@@ -225,6 +234,47 @@ fun EntryScreen(
                 .padding(horizontal = 16.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            if (availableUpdate != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .clickable(onClick = onOpenUpdateDialog)
+                        .testTag("update_available_banner")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.SystemUpdate,
+                            contentDescription = "Pembaruan tersedia",
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Pembaruan Tersedia (v${availableUpdate.versionName})",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                            Text(
+                                text = "Ketuk untuk mengunduh versi terbaru ExambroPro.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                        Text(
+                            text = "Update",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
             if (!isConnected) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
@@ -550,6 +600,66 @@ fun EntryScreen(
                 }
             }
         }
+    }
+
+    if (showUpdateDialog && availableUpdate != null) {
+        AlertDialog(
+            onDismissRequest = onDismissUpdateDialog,
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.SystemUpdate,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+            },
+            title = {
+                Text(
+                    text = "Pembaruan ExambroPro Tersedia",
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Versi baru v${availableUpdate.versionName} sudah dirilis (versi terpasang: v${com.example.BuildConfig.VERSION_NAME}).",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (availableUpdate.releaseNotes.isNotBlank()) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = availableUpdate.releaseNotes,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDismissUpdateDialog()
+                        onDownloadUpdate(availableUpdate.downloadUrl)
+                    },
+                    modifier = Modifier.testTag("download_update_button")
+                ) {
+                    Text("Perbarui Sekarang")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissUpdateDialog,
+                    modifier = Modifier.testTag("dismiss_update_button")
+                ) {
+                    Text("Nanti")
+                }
+            }
+        )
     }
 }
 

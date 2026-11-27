@@ -1,6 +1,8 @@
 package com.example
 
+import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
@@ -134,6 +136,11 @@ class MainActivity : ComponentActivity() {
                                 state = stage,
                                 isConnected = uiState.isConnected,
                                 securityReport = uiState.securityReport,
+                                availableUpdate = uiState.availableUpdate,
+                                showUpdateDialog = uiState.showUpdateDialog,
+                                onOpenUpdateDialog = viewModel::openUpdateDialog,
+                                onDismissUpdateDialog = viewModel::dismissUpdateDialog,
+                                onDownloadUpdate = { url -> openExternalUrl(url) },
                                 onEntryModeSelected = viewModel::setEntryMode,
                                 onTokenChanged = viewModel::onTokenChanged,
                                 onResolveToken = viewModel::resolveManualToken,
@@ -276,6 +283,16 @@ class MainActivity : ComponentActivity() {
         val stage = viewModel.uiState.value.stage
         if (stage is ExamStage.InProgress && !stage.isSubmitting) {
             viewModel.reportViolation(violationType = violationType, detail = detail)
+        }
+    }
+
+    private fun openExternalUrl(url: String) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
         }
     }
 }

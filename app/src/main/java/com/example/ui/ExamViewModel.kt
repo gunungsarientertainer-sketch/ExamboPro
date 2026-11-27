@@ -9,6 +9,8 @@ import com.example.data.model.ExamResult
 import com.example.data.model.PackagePreview
 import com.example.data.model.StudentInfo
 import com.example.data.model.VerifyRequest
+import com.example.data.remote.AppUpdateChecker
+import com.example.data.remote.AvailableUpdate
 import com.example.data.repository.ApiResult
 import com.example.data.repository.ExamRepository
 import com.example.data.repository.QrParseResult
@@ -106,7 +108,9 @@ sealed interface ExamStage {
 data class ExamUiState(
     val stage: ExamStage = ExamStage.Entry(),
     val isConnected: Boolean = true,
-    val securityReport: DeviceSecurityReport? = null
+    val securityReport: DeviceSecurityReport? = null,
+    val availableUpdate: AvailableUpdate? = null,
+    val showUpdateDialog: Boolean = false
 )
 
 class ExamViewModel(
@@ -128,6 +132,31 @@ class ExamViewModel(
 
     private var lastViolationReportElapsedMs: Long = 0L
     private var wasLockTaskObservedActive: Boolean = false
+
+    init {
+        checkAppUpdate()
+    }
+
+    fun checkAppUpdate() {
+        viewModelScope.launch {
+            val update = AppUpdateChecker.checkForUpdate()
+            if (update != null && _uiState.value.stage is ExamStage.Entry) {
+                _uiState.update {
+                    it.copy(availableUpdate = update, showUpdateDialog = true)
+                }
+            }
+        }
+    }
+
+    fun openUpdateDialog() {
+        if (_uiState.value.availableUpdate != null) {
+            _uiState.update { it.copy(showUpdateDialog = true) }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update { it.copy(showUpdateDialog = false) }
+    }
 
     fun updateConnectivity(connected: Boolean) {
         val previouslyDisconnected = !_uiState.value.isConnected
