@@ -203,16 +203,21 @@ fun EntryScreen(
                         containerColor = Color(0xFF1E3A8A),
                         contentColor = Color(0xFFDBEAFE)
                     )
-                    if (securityReport?.isDebuggerOrAdbActive == true || securityReport?.isEmulator == true) {
-                        val envNote = buildString {
-                            if (securityReport.isDebuggerOrAdbActive) append("USB Debug Aktif")
-                            if (securityReport.isDebuggerOrAdbActive && securityReport.isEmulator) append(" · ")
-                            if (securityReport.isEmulator) append("Emulator")
+                    if (securityReport?.hasHardwareRisk == true) {
+                        val flags = buildList {
+                            if (securityReport.isRootedOrHooked) add("Root/Hook")
+                            if (securityReport.hasExternalDisplay) add("Layar Eksternal")
+                            if (securityReport.isDebuggerOrAdbActive) add("USB Debug")
+                            if (securityReport.isEmulator) add("Emulator")
                         }
                         ReadinessChip(
                             icon = Icons.Filled.WarningAmber,
-                            label = envNote,
-                            containerColor = Color(0xFF92400E),
+                            label = flags.joinToString(" · "),
+                            containerColor = if (securityReport.isRootedOrHooked || securityReport.hasExternalDisplay) {
+                                Color(0xFF991B1B)
+                            } else {
+                                Color(0xFF92400E)
+                            },
                             contentColor = Color(0xFFFEF3C7)
                         )
                     } else {
@@ -297,6 +302,45 @@ fun EntryScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer
                         )
+                    }
+                }
+            }
+
+            val securityBlockReasons = securityReport?.securityBlockReasons().orEmpty()
+            if (securityBlockReasons.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("hardware_security_block_banner")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Security,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                text = "Pemeriksaan Keamanan Perangkat",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                        securityBlockReasons.forEach { reason ->
+                            Text(
+                                text = "• $reason",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
                     }
                 }
             }
@@ -579,6 +623,7 @@ fun EntryScreen(
                             onVerifyAndStart()
                         },
                         enabled = !state.isVerifying &&
+                            securityBlockReasons.isEmpty() &&
                             state.resolvedPackage?.isActive == true &&
                             state.nisInput.isNotBlank() &&
                             state.pinInput.isNotBlank(),

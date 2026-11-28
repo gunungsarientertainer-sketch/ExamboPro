@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.data.model.ExamQuestion
 import com.example.data.model.ExamResult
 import com.example.data.model.PackagePreview
@@ -44,6 +45,7 @@ enum class SaveSyncStatus {
 sealed interface KioskCommand {
     data object StartLockTask : KioskCommand
     data object StopLockTask : KioskCommand
+    data object ClearClipboard : KioskCommand
     data class ShowNotice(val message: String) : KioskCommand
 }
 
@@ -113,8 +115,9 @@ data class ExamUiState(
     val showUpdateDialog: Boolean = false
 )
 
-class ExamViewModel(
-    private val repository: ExamRepository = ExamRepository()
+class ExamViewModel @JvmOverloads constructor(
+    private val repository: ExamRepository = ExamRepository(),
+    private val enforceStrictHardwareChecks: Boolean = !BuildConfig.DEBUG
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ExamUiState())
@@ -132,6 +135,9 @@ class ExamViewModel(
 
     private var lastViolationReportElapsedMs: Long = 0L
     private var wasLockTaskObservedActive: Boolean = false
+    private var wasExternalDisplayObserved: Boolean = false
+    private var wasDebuggerObserved: Boolean = false
+    private var wasRootOrHookObserved: Boolean = false
 
     init {
         checkAppUpdate()
@@ -179,8 +185,48 @@ class ExamViewModel(
                     detail = "Siswa melepas mode Screen Pinning / Lock Task saat ujian berlangsung"
                 )
             }
+
+            if (report.hasExternalDisplay) {
+                if (!wasExternalDisplayObserved) {
+                    wasExternalDisplayObserved = true
+                    val names = report.externalDisplayNames.joinToString(", ").ifBlank { "Eksternal" }
+                    reportViolation(
+                        violationType = "EXTERNAL_DISPLAY",
+                        detail = "Terdeteksi layar eksternal / screen mirroring ($names) saat ujian berlangsung"
+                    )
+                }
+            } else {
+                wasExternalDisplayObserved = false
+            }
+
+            if (enforceStrictHardwareChecks && report.isDebuggerOrAdbActive) {
+                if (!wasDebuggerObserved) {
+                    wasDebuggerObserved = true
+                    reportViolation(
+                        violationType = "ADB_DEBUGGING_ACTIVE",
+                        detail = "USB Debugging / Wireless ADB aktif saat ujian berlangsung"
+                    )
+                }
+            } else {
+                wasDebuggerObserved = false
+            }
+
+            if (report.isRootedOrHooked) {
+                if (!wasRootOrHookObserved) {
+                    wasRootOrHookObserved = true
+                    reportViolation(
+                        violationType = "TAMPER_DETECTED",
+                        detail = "Terdeteksi perangkat root atau hooking framework saat ujian berlangsung"
+                    )
+                }
+            } else {
+                wasRootOrHookObserved = false
+            }
         } else {
             wasLockTaskObservedActive = false
+            wasExternalDisplayObserved = false
+            wasDebuggerObserved = false
+            wasRootOrHookObserved = false
         }
     }
 
@@ -338,6 +384,11 @@ class ExamViewModel(
     fun verifyAndStartExam() {
         val entry = _uiState.value.stage as? ExamStage.Entry ?: return
         val report = _uiState.value.securityReport
+        val securityBlocks = report?.securityBlockReasons(enforceStrictHardwareChecks).orEmpty()
+        if (securityBlocks.isNotEmpty()) {
+            updateEntry { copy(verifyError = securityBlocks.first()) }
+            return
+        }
         val pkg = entry.resolvedPackage
         if (pkg == null) {
             updateEntry { copy(verifyError = "Validasi Token Ujian atau Scan QR terlebih dahulu.") }
@@ -485,6 +536,7 @@ class ExamViewModel(
                             )
                         }
                         startServerSyncedTimer(session.remainingSeconds)
+                        _kioskCommands.tryEmit(KioskCommand.ClearClipboard)
                         _kioskCommands.tryEmit(KioskCommand.StartLockTask)
                     }
                 }
@@ -896,6 +948,7 @@ class ExamViewModel(
                                 )
                             }
                             startServerSyncedTimer(session.remainingSeconds)
+                            _kioskCommands.tryEmit(KioskCommand.ClearClipboard)
                             _kioskCommands.tryEmit(KioskCommand.StartLockTask)
                         }
                         "SUBMITTED" -> {
@@ -948,8 +1001,12 @@ class ExamViewModel(
         pendingAnswerQueue.clear()
         pendingViolationQueue.clear()
         wasLockTaskObservedActive = false
+        wasExternalDisplayObserved = false
+        wasDebuggerObserved = false
+        wasRootOrHookObserved = false
         repository.setSessionToken(null)
         lastSubmittedVerifyRequest = null
+        _kioskCommands.tryEmit(KioskCommand.ClearClipboard)
         _kioskCommands.tryEmit(KioskCommand.StopLockTask)
         _uiState.update { it.copy(stage = ExamStage.Entry()) }
     }

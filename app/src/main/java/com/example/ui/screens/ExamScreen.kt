@@ -68,13 +68,16 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,6 +85,8 @@ import com.example.data.model.ExamOption
 import com.example.security.DeviceSecurityReport
 import com.example.ui.ExamStage
 import com.example.ui.SaveSyncStatus
+import com.example.ui.components.RichExamContent
+import com.example.ui.components.ZoomableImageOverlay
 import com.example.ui.theme.AmberCaution
 import com.example.ui.theme.CrimsonAlert
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -114,9 +119,12 @@ fun ExamScreen(
         onBackBlocked()
     }
 
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = MaterialTheme.colorScheme.background,
+    var zoomedImageSource by remember(state.currentQuestion?.id) { mutableStateOf<String?>(null) }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             ExamTopBar(
                 state = state,
@@ -357,13 +365,15 @@ fun ExamScreen(
 
                             HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
 
-                            Text(
-                                text = question.questionText,
-                                style = MaterialTheme.typography.bodyLarge.copy(
+                            RichExamContent(
+                                rawText = question.questionText,
+                                explicitImageUrl = question.effectiveImageUrl,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
                                     fontSize = 17.sp,
                                     lineHeight = 27.sp
                                 ),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                textColor = MaterialTheme.colorScheme.onSurface,
+                                onImageClick = { zoomedImageSource = it },
                                 modifier = Modifier.testTag("question_text")
                             )
                         }
@@ -377,7 +387,8 @@ fun ExamScreen(
                                 option = option,
                                 isSelected = isSelected,
                                 enabled = !state.isSubmitting,
-                                onClick = { onSelectAnswer(question.id, option.originalKey) }
+                                onClick = { onSelectAnswer(question.id, option.originalKey) },
+                                onImageClick = { zoomedImageSource = it }
                             )
                         }
                     }
@@ -579,6 +590,14 @@ fun ExamScreen(
             }
         )
     }
+
+        zoomedImageSource?.let { source ->
+            ZoomableImageOverlay(
+                imageSource = source,
+                onDismiss = { zoomedImageSource = null }
+            )
+        }
+    }
 }
 
 @Composable
@@ -772,7 +791,8 @@ private fun OptionCard(
     option: ExamOption,
     isSelected: Boolean,
     enabled: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onImageClick: (String) -> Unit
 ) {
     val containerColor = if (isSelected) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
@@ -823,10 +843,13 @@ private fun OptionCard(
                 )
             }
 
-            Text(
-                text = option.text,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+            RichExamContent(
+                rawText = option.text,
+                explicitImageUrl = option.effectiveImageUrl,
+                textStyle = MaterialTheme.typography.bodyLarge,
+                textColor = MaterialTheme.colorScheme.onSurface,
+                onImageClick = onImageClick,
+                maxImageHeightDp = 160,
                 modifier = Modifier.weight(1f)
             )
 

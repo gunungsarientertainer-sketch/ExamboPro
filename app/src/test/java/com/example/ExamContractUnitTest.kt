@@ -7,7 +7,12 @@ import com.example.data.remote.AppUpdateChecker
 import com.example.data.remote.NetworkModule
 import com.example.data.repository.ExamRepository
 import com.example.data.repository.QrParseResult
+import com.example.security.DeviceSecurityChecker
+import com.example.security.DeviceSecurityReport
+import com.example.ui.components.RichContentParser
+import com.example.ui.components.RichSegment
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -77,8 +82,9 @@ class ExamContractUnitTest {
                   "questionText": "2 + 2 = ?",
                   "questionType": "MULTIPLE_CHOICE",
                   "points": 20,
+                  "imageUrl": "https://cdn.example.com/q10.png",
                   "options": [
-                    { "originalKey": "B", "displayLabel": "A", "text": "4" }
+                    { "originalKey": "B", "displayLabel": "A", "text": "4", "mediaUrl": "https://cdn.example.com/optA.jpg" }
                   ]
                 }
               ],
@@ -88,14 +94,87 @@ class ExamContractUnitTest {
         val session = json.decodeFromString<ExamSessionResponse>(sessionJson)
         assertEquals("8A", session.student?.displayClassName)
         assertEquals("B", session.answers["10"])
+        assertEquals("https://cdn.example.com/q10.png", session.questions.first().effectiveImageUrl)
         assertEquals("A", session.questions.first().options.first().displayLabel)
         assertEquals("B", session.questions.first().options.first().originalKey)
+        assertEquals("https://cdn.example.com/optA.jpg", session.questions.first().options.first().effectiveImageUrl)
 
         val resolveJson = """
             { "package": { "id": 1, "title": "UTS", "subjectName": "IPA", "className": "8B", "durationMinutes": 45, "isActive": true, "maxViolations": 3, "questionCount": 20 } }
         """.trimIndent()
         val resolved = json.decodeFromString<ResolveResponse>(resolveJson)
         assertEquals(20, resolved.packageInfo.questionCount)
+    }
+
+    @Test
+    fun richContentParser_extractsHtmlMarkdownStandaloneAndExplicitImages() {
+        val raw = """
+            Perhatikan gambar berikut:
+            <img src="https://cdn.example.com/grafik.png" alt="Grafik">
+            Atau lihat diagram ![diagram](data:image/png;base64,AAAA)
+            https://cdn.example.com/extra.webp
+            Berapa hasilnya?
+        """.trimIndent()
+
+        val segments = RichContentParser.parseSegments(
+            rawText = raw,
+            explicitImageUrl = "https://cdn.example.com/header.jpg"
+        )
+
+        assertEquals(
+            listOf(
+                RichSegment.ImageSegment("https://cdn.example.com/header.jpg"),
+                RichSegment.TextSegment("Perhatikan gambar berikut:"),
+                RichSegment.ImageSegment("https://cdn.example.com/grafik.png"),
+                RichSegment.TextSegment("Atau lihat diagram"),
+                RichSegment.ImageSegment("data:image/png;base64,AAAA"),
+                RichSegment.ImageSegment("https://cdn.example.com/extra.webp"),
+                RichSegment.TextSegment("Berapa hasilnya?")
+            ),
+            segments
+        )
+    }
+
+    @Test
+    fun richContentParser_avoidsDuplicateWhenExplicitImageMatchesInline() {
+        val segments = RichContentParser.parseSegments(
+            rawText = """<p>Soal</p><img src="https://cdn.example.com/same.png">""",
+            explicitImageUrl = "https://cdn.example.com/same.png"
+        )
+        val imageSegments = segments.filterIsInstance<RichSegment.ImageSegment>()
+        assertEquals(1, imageSegments.size)
+        assertEquals("https://cdn.example.com/same.png", imageSegments.first().source)
+    }
+
+    @Test
+    fun deviceSecurityReport_enforcesStrictHardwareChecksInReleaseMode() {
+        val risky = DeviceSecurityReport(
+            deviceId = "and-1234",
+            sessionInfo = "Test Device",
+            isDebuggerOrAdbActive = true,
+            isEmulator = true,
+            isRootedOrHooked = true,
+            hasExternalDisplay = true,
+            externalDisplayNames = listOf("HDMI-1"),
+            lockTaskModeState = 0
+        )
+
+        val releaseBlocks = risky.securityBlockReasons(enforceStrictHardwareChecks = true)
+        assertEquals(4, releaseBlocks.size)
+        assertTrue(releaseBlocks.any { it.contains("HDMI-1") })
+        assertTrue(releaseBlocks.any { it.contains("root", ignoreCase = true) })
+        assertTrue(releaseBlocks.any { it.contains("ADB", ignoreCase = true) })
+        assertTrue(releaseBlocks.any { it.contains("emulator", ignoreCase = true) })
+
+        val debugBlocks = risky.securityBlockReasons(enforceStrictHardwareChecks = false)
+        assertEquals(2, debugBlocks.size)
+    }
+
+    @Test
+    fun deviceSecurityChecker_detectsHookMarkersInProcMapsLines() {
+        assertTrue(DeviceSecurityChecker.containsHookArtifact("7f8a0000-7f8b0000 r-xp /data/local/tmp/frida-agent-64.so"))
+        assertTrue(DeviceSecurityChecker.containsHookArtifact("7f8a0000-7f8b0000 r-xp /system/framework/LSPosed.jar"))
+        assertFalse(DeviceSecurityChecker.containsHookArtifact("7f8a0000-7f8b0000 r-xp /system/lib64/libc.so"))
     }
 
     @Test

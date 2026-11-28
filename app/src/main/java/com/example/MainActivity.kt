@@ -1,10 +1,14 @@
 package com.example
 
+import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -47,9 +51,16 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: ExamViewModel by viewModels()
     private lateinit var networkMonitor: NetworkMonitor
+    private var displayManager: DisplayManager? = null
 
     private var focusLostJob: Job? = null
     private var suppressFocusViolationUntilMs: Long = 0L
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = refreshSecurityReport()
+        override fun onDisplayRemoved(displayId: Int) = refreshSecurityReport()
+        override fun onDisplayChanged(displayId: Int) = refreshSecurityReport()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // 1. Block screenshots, screen recording, and Recent Apps preview from initial creation
@@ -71,6 +82,10 @@ class MainActivity : ComponentActivity() {
 
         networkMonitor = NetworkMonitor(this)
         networkMonitor.start()
+
+        displayManager = (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.also { dm ->
+            dm.registerDisplayListener(displayListener, Handler(Looper.getMainLooper()))
+        }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -110,6 +125,9 @@ class MainActivity : ComponentActivity() {
                             } catch (_: Exception) {
                             }
                             refreshSecurityReport()
+                        }
+                        is KioskCommand.ClearClipboard -> {
+                            DeviceSecurityChecker.clearClipboard(this@MainActivity)
                         }
                         is KioskCommand.ShowNotice -> {
                             snackbarHostState.showSnackbar(command.message)
@@ -224,7 +242,11 @@ class MainActivity : ComponentActivity() {
         }
 
         val stage = viewModel.uiState.value.stage
-        if (stage is ExamStage.InProgress && !stage.isSubmitting) {
+        if (stage is ExamStage.InProgress &&
+            !stage.isSubmitting &&
+            !stage.showSubmitDialog &&
+            !stage.showQuestionGridSheet
+        ) {
             if (SystemClock.elapsedRealtime() < suppressFocusViolationUntilMs) {
                 return
             }
@@ -232,10 +254,17 @@ class MainActivity : ComponentActivity() {
             focusLostJob = lifecycleScope.launch {
                 // Grace delay distinguishes brief system pinning dialogs from pulling notification shade or switching apps
                 delay(1500L)
-                reportIfExamInProgress(
-                    violationType = "FOCUS_LOST",
-                    detail = "Siswa kehilangan fokus jendela ujian atau membuka panel notifikasi"
-                )
+                val latestStage = viewModel.uiState.value.stage
+                if (latestStage is ExamStage.InProgress &&
+                    !latestStage.isSubmitting &&
+                    !latestStage.showSubmitDialog &&
+                    !latestStage.showQuestionGridSheet
+                ) {
+                    reportIfExamInProgress(
+                        violationType = "FOCUS_LOST",
+                        detail = "Siswa kehilangan fokus jendela ujian atau membuka panel notifikasi"
+                    )
+                }
             }
         }
     }
@@ -272,6 +301,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         focusLostJob?.cancel()
+        displayManager?.unregisterDisplayListener(displayListener)
         networkMonitor.stop()
         super.onDestroy()
     }

@@ -71,8 +71,16 @@ data class VerifyResponse(
 data class ExamOption(
     val originalKey: String,
     val displayLabel: String,
-    val text: String
-)
+    val text: String,
+    val imageUrl: String? = null,
+    val image: String? = null,
+    val mediaUrl: String? = null
+) {
+    val effectiveImageUrl: String?
+        get() = imageUrl?.takeIf { it.isNotBlank() }
+            ?: image?.takeIf { it.isNotBlank() }
+            ?: mediaUrl?.takeIf { it.isNotBlank() }
+}
 
 @Serializable
 data class ExamQuestion(
@@ -81,8 +89,16 @@ data class ExamQuestion(
     val questionText: String,
     val questionType: String = "MULTIPLE_CHOICE",
     val points: Int = 0,
-    val options: List<ExamOption> = emptyList()
-)
+    val options: List<ExamOption> = emptyList(),
+    val imageUrl: String? = null,
+    val image: String? = null,
+    val mediaUrl: String? = null
+) {
+    val effectiveImageUrl: String?
+        get() = imageUrl?.takeIf { it.isNotBlank() }
+            ?: image?.takeIf { it.isNotBlank() }
+            ?: mediaUrl?.takeIf { it.isNotBlank() }
+}
 
 @Serializable
 data class ExamResult(

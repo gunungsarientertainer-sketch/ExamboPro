@@ -2,11 +2,15 @@ package com.example.security
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.content.ClipboardManager
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Debug
 import android.provider.Settings
+import android.view.Display
 import com.example.BuildConfig
+import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -15,6 +19,9 @@ data class DeviceSecurityReport(
     val sessionInfo: String,
     val isDebuggerOrAdbActive: Boolean,
     val isEmulator: Boolean,
+    val isRootedOrHooked: Boolean = false,
+    val hasExternalDisplay: Boolean = false,
+    val externalDisplayNames: List<String> = emptyList(),
     val lockTaskModeState: Int
 ) {
     val isLockTaskActive: Boolean
@@ -26,11 +33,64 @@ data class DeviceSecurityReport(
             ActivityManager.LOCK_TASK_MODE_PINNED -> "Screen Pinning Aktif"
             else -> "Siap Disematkan"
         }
+
+    val hasHardwareRisk: Boolean
+        get() = isDebuggerOrAdbActive || isEmulator || isRootedOrHooked || hasExternalDisplay
+
+    fun securityBlockReasons(enforceStrictHardwareChecks: Boolean = !BuildConfig.DEBUG): List<String> {
+        val reasons = mutableListOf<String>()
+        if (hasExternalDisplay) {
+            val detail = externalDisplayNames.takeIf { it.isNotEmpty() }?.joinToString(", ")
+            reasons += if (detail != null) {
+                "Layar eksternal / screen mirroring aktif ($detail). Putuskan sambungan terlebih dahulu."
+            } else {
+                "Layar eksternal / screen mirroring aktif. Putuskan sambungan terlebih dahulu."
+            }
+        }
+        if (isRootedOrHooked) {
+            reasons += "Perangkat terdeteksi root atau memakai framework modifikasi (Frida/Xposed)."
+        }
+        if (enforceStrictHardwareChecks) {
+            if (isDebuggerOrAdbActive) {
+                reasons += "USB Debugging / Wireless ADB aktif. Nonaktifkan di Opsi Pengembang perangkat."
+            }
+            if (isEmulator) {
+                reasons += "Ujian tidak dapat dijalankan di emulator atau mesin virtual."
+            }
+        }
+        return reasons
+    }
 }
 
 object DeviceSecurityChecker {
 
     private var fallbackUuid: String? = null
+
+    private val rootBinaryPaths = listOf(
+        "/system/bin/su",
+        "/system/xbin/su",
+        "/sbin/su",
+        "/su/bin/su",
+        "/vendor/bin/su",
+        "/data/local/su",
+        "/data/local/bin/su",
+        "/data/local/xbin/su",
+        "/system/app/Superuser.apk",
+        "/system/priv-app/Superuser.apk",
+        "/sbin/magisk",
+        "/system/bin/magisk"
+    )
+
+    private val hookLibraryMarkers = listOf(
+        "frida-agent",
+        "frida-gadget",
+        "re.frida.server",
+        "xposedbridge",
+        "libxposed",
+        "lsposed",
+        "edxposed",
+        "libsubstrate"
+    )
 
     @SuppressLint("HardwareIds")
     fun getDeviceId(context: Context): String {
@@ -66,7 +126,12 @@ object DeviceSecurityChecker {
         } catch (_: Exception) {
             false
         }
-        return debuggerConnected || adbEnabled
+        val wirelessAdbEnabled = try {
+            Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled", 0) == 1
+        } catch (_: Exception) {
+            false
+        }
+        return debuggerConnected || adbEnabled || wirelessAdbEnabled
     }
 
     fun isEmulator(): Boolean {
@@ -94,17 +159,84 @@ object DeviceSecurityChecker {
             (brand.startsWith("generic") && device.startsWith("generic"))
     }
 
+    fun isRootedOrHooked(): Boolean {
+        val buildTags = Build.TAGS.orEmpty()
+        if (buildTags.contains("test-keys", ignoreCase = true)) {
+            return true
+        }
+        if (rootBinaryPaths.any { path ->
+                try {
+                    File(path).exists()
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        ) {
+            return true
+        }
+        return hasInjectedHookLibrary()
+    }
+
+    internal fun containsHookArtifact(line: String): Boolean {
+        val lower = line.lowercase()
+        return hookLibraryMarkers.any { marker -> lower.contains(marker) }
+    }
+
+    private fun hasInjectedHookLibrary(): Boolean {
+        return try {
+            val mapsFile = File("/proc/self/maps")
+            if (!mapsFile.canRead()) return false
+            mapsFile.bufferedReader().useLines { lines ->
+                lines.any { containsHookArtifact(it) }
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun detectExternalDisplays(context: Context): List<String> {
+        return try {
+            val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return emptyList()
+            dm.displays
+                .filter { display ->
+                    val isSecondary = display.displayId != Display.DEFAULT_DISPLAY
+                    val isActive = display.state != Display.STATE_OFF
+                    val isPublicOrPresentation =
+                        (display.flags and Display.FLAG_PRIVATE) == 0 ||
+                            (display.flags and Display.FLAG_PRESENTATION) != 0
+                    isSecondary && isActive && isPublicOrPresentation
+                }
+                .map { display ->
+                    display.name?.takeIf { it.isNotBlank() } ?: "Display #${display.displayId}"
+                }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun clearClipboard(context: Context) {
+        try {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+            cm.clearPrimaryClip()
+        } catch (_: Exception) {
+        }
+    }
+
     fun getLockTaskModeState(context: Context): Int {
         val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
         return am?.lockTaskModeState ?: ActivityManager.LOCK_TASK_MODE_NONE
     }
 
     fun inspect(context: Context): DeviceSecurityReport {
+        val externalDisplays = detectExternalDisplays(context)
         return DeviceSecurityReport(
             deviceId = getDeviceId(context),
             sessionInfo = getSessionInfo(),
             isDebuggerOrAdbActive = isDebuggerOrAdbActive(context),
             isEmulator = isEmulator(),
+            isRootedOrHooked = isRootedOrHooked(),
+            hasExternalDisplay = externalDisplays.isNotEmpty(),
+            externalDisplayNames = externalDisplays,
             lockTaskModeState = getLockTaskModeState(context)
         )
     }
