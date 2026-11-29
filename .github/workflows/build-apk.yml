@@ -64,8 +64,34 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Run unit tests and build Release APK
-        run: gradle :app:testDebugUnitTest :app:assembleRelease --no-daemon
+      - name: Cache Robolectric SDK Jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-sdk-${{ runner.os }}-${{ hashFiles('gradle/libs.versions.toml') }}
+          restore-keys: |
+            robolectric-sdk-${{ runner.os }}-
+
+      - name: Run unit tests (with Robolectric SDK download resilience)
+        run: |
+          export JAVA_TOOL_OPTIONS="-Djava.net.preferIPv4Stack=true"
+          run_with_repo() {
+            local repo_url="$1"
+            printf 'allprojects { tasks.withType(Test) { systemProperty "robolectric.dependency.repo.url", "%s" } }\n' "$repo_url" > /tmp/robolectric-repo.gradle
+            gradle :app:testDebugUnitTest --no-daemon --init-script /tmp/robolectric-repo.gradle
+          }
+          gradle :app:testDebugUnitTest --no-daemon || (
+            echo "Retry 1: using repo.maven.apache.org..."
+            sleep 5
+            run_with_repo "https://repo.maven.apache.org/maven2"
+          ) || (
+            echo "Retry 2: using Google Maven Central mirror..."
+            sleep 5
+            run_with_repo "https://maven-central.storage-download.googleapis.com/maven2"
+          )
+
+      - name: Build Release APK
+        run: gradle :app:assembleRelease --no-daemon
 
       - name: Prepare Release APK filename
         run: cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/ExambroPro-release.apk
