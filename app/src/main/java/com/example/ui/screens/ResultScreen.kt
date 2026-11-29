@@ -1,10 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -23,8 +27,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.TaskAlt
 import androidx.compose.material3.Button
@@ -37,14 +43,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.ui.ExamStage
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.TealVerified
@@ -212,32 +224,6 @@ fun ResultScreen(
                             value = answerSummary
                         )
                     }
-
-                    Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Info,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .padding(top = 1.dp)
-                                    .size(18.dp)
-                            )
-                            Text(
-                                text = "Hasil nilai tidak ditampilkan langsung sesuai kebijakan sekolah. Nilai akan diumumkan oleh guru atau wali kelas.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
                 }
             }
 
@@ -253,50 +239,31 @@ fun ResultScreen(
                         RoundedCornerShape(18.dp)
                     )
             ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    val packageTitle = state.packageInfo?.title?.ifBlank { "-" } ?: "-"
-                    val packageMeta = listOfNotNull(
-                        state.packageInfo?.subjectName?.takeIf { it.isNotBlank() },
-                        state.packageInfo?.className?.takeIf { it.isNotBlank() }
-                    ).joinToString(" · ")
+                val packageTitle = state.packageInfo?.title?.ifBlank { "-" } ?: "-"
+                val subjectName = state.packageInfo?.subjectName?.takeIf { it.isNotBlank() }
+                val className = state.packageInfo?.className?.takeIf { it.isNotBlank() }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    PackageHeaderBlock(
+                        packageTitle = packageTitle,
+                        subjectName = subjectName,
+                        className = className
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
 
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("result_package_section"),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(
-                            text = "Paket Ujian",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = packageTitle,
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.testTag("result_package_title")
-                        )
-                        if (packageMeta.isNotBlank()) {
-                            Text(
-                                text = packageMeta,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        ResultRow("Nama Peserta", state.student?.name?.ifBlank { "-" } ?: "-")
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                        ResultRow("NIS", state.student?.nis?.ifBlank { "-" } ?: "-")
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                        ResultRow("Kelas", state.student?.displayClassName ?: "-")
                     }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                    ResultRow("Nama Peserta", state.student?.name?.ifBlank { "-" } ?: "-")
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                    ResultRow("NIS", state.student?.nis?.ifBlank { "-" } ?: "-")
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
-                    ResultRow("Kelas", state.student?.displayClassName ?: "-")
                 }
             }
 
@@ -322,6 +289,160 @@ fun ResultScreen(
                     style = MaterialTheme.typography.titleSmall
                 )
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PackageHeaderBlock(
+    packageTitle: String,
+    subjectName: String?,
+    className: String?
+) {
+    var isTitleExpanded by remember(packageTitle) { mutableStateOf(false) }
+    var hasTitleOverflow by remember(packageTitle) { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.42f))
+            .animateContentSize()
+            .padding(horizontal = 18.dp, vertical = 16.dp)
+            .testTag("result_package_section"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Assignment,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(15.dp)
+            )
+            Text(
+                text = "PAKET UJIAN",
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Text(
+            text = packageTitle,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                lineHeight = 22.sp
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = if (isTitleExpanded) Int.MAX_VALUE else 3,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { layoutResult ->
+                if (!isTitleExpanded) {
+                    hasTitleOverflow = layoutResult.hasVisualOverflow
+                }
+            },
+            modifier = Modifier.testTag("result_package_title")
+        )
+
+        if (hasTitleOverflow || isTitleExpanded) {
+            Text(
+                text = if (isTitleExpanded) "Ringkas judul" else "Lihat judul lengkap",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { isTitleExpanded = !isTitleExpanded }
+                    .padding(vertical = 4.dp, horizontal = 2.dp)
+                    .testTag("result_package_expand_toggle")
+            )
+        }
+
+        if (subjectName != null || className != null) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (subjectName != null) {
+                    PackageMetaChip(
+                        icon = Icons.Filled.MenuBook,
+                        label = subjectName,
+                        emphasized = true,
+                        testTag = "result_package_subject_chip"
+                    )
+                }
+                if (className != null) {
+                    PackageMetaChip(
+                        icon = Icons.Filled.Groups,
+                        label = className,
+                        emphasized = false,
+                        testTag = "result_package_class_chip"
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PackageMetaChip(
+    icon: ImageVector,
+    label: String,
+    emphasized: Boolean,
+    testTag: String
+) {
+    val containerColor = if (emphasized) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val contentColor = if (emphasized) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val borderColor = if (emphasized) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+    } else {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+    }
+
+    Surface(
+        color = containerColor,
+        shape = RoundedCornerShape(999.dp),
+        modifier = Modifier
+            .border(1.dp, borderColor, RoundedCornerShape(999.dp))
+            .testTag(testTag)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Medium
+                ),
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

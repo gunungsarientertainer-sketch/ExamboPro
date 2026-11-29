@@ -112,8 +112,44 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithText("BUKTI PENGUMPULAN").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("40 / 40 soal terjawab").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("UAS Bahasa Indonesia Semester Ganjil").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("result_package_subject_chip").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("result_package_class_chip").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("exit_kiosk_button").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithText("NILAI AKHIR").assertDoesNotExist()
     composeTestRule.onNodeWithText("92.5").assertDoesNotExist()
+    composeTestRule.onNodeWithText(
+      "Hasil nilai tidak ditampilkan langsung sesuai kebijakan sekolah. Nilai akan diumumkan oleh guru atau wali kelas."
+    ).assertDoesNotExist()
+  }
+
+  @Test
+  fun `result screen handles long package title and subject chips cleanly`() {
+    val longTitle = "Penilaian Sumatif Akhir Semester Ganjil Tahun Ajaran 2026/2027 " +
+      "Pendidikan Pancasila dan Kewarganegaraan Program Peminatan Lintas Minat"
+    val state = ExamStage.Submitted(
+      student = StudentInfo(id = 2, nis = "20261102", name = "Siti Aminah Putri Maharani", className = "XI Merdeka 2"),
+      packageInfo = PackagePreview(
+        id = 2,
+        title = longTitle,
+        subjectName = "Pendidikan Pancasila dan Kewarganegaraan",
+        className = "XI Merdeka 2",
+        questionCount = 50
+      ),
+      result = ExamResult(score = 88.0, correctCount = 44, totalQuestions = 50),
+      answeredCount = 50,
+      totalQuestions = 50,
+      submittedAtMillis = 1764300000000L
+    )
+
+    composeTestRule.setContent {
+      ExambroProTheme {
+        ResultScreen(state = state, onExitExamMode = {})
+      }
+    }
+
+    composeTestRule.onNodeWithTag("result_package_section").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("result_package_title").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("result_package_subject_chip").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("result_package_class_chip").performScrollTo().assertIsDisplayed()
   }
 }
