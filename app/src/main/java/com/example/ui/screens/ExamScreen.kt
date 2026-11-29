@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +40,9 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.WarningAmber
@@ -68,7 +71,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -78,9 +83,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import com.example.data.model.ExamOption
 import com.example.security.DeviceSecurityReport
 import com.example.ui.ExamStage
@@ -111,6 +118,7 @@ fun ExamScreen(
     onConfirmSubmit: () -> Unit,
     onDismissViolationWarning: () -> Unit,
     onRequestPinning: () -> Unit,
+    onOpenSecuritySettings: () -> Unit = {},
     onBackBlocked: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -121,10 +129,35 @@ fun ExamScreen(
 
     var zoomedImageSource by remember(state.currentQuestion?.id) { mutableStateOf<String?>(null) }
 
+    val isPinningRequired = securityReport != null && !securityReport.isLockTaskActive && !state.isSubmitting
+    var pinPromptAttempt by remember { mutableIntStateOf(0) }
+    var isAwaitingPinDialog by remember { mutableStateOf(true) }
+
+    LaunchedEffect(isPinningRequired, pinPromptAttempt) {
+        if (isPinningRequired) {
+            isAwaitingPinDialog = true
+            delay(2200L)
+            isAwaitingPinDialog = false
+        } else {
+            isAwaitingPinDialog = false
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = MaterialTheme.colorScheme.background,
+        if (isPinningRequired) {
+            ScreenPinningRequiredOverlay(
+                remainingSeconds = state.remainingSeconds,
+                isAwaitingPinDialog = isAwaitingPinDialog,
+                onActivatePinning = {
+                    pinPromptAttempt += 1
+                    onRequestPinning()
+                },
+                onOpenSecuritySettings = onOpenSecuritySettings
+            )
+        } else {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             ExamTopBar(
                 state = state,
@@ -177,48 +210,6 @@ fun ExamScreen(
                                 text = "Koneksi terputus — jawaban Anda diantrekan otomatis dan akan dikirim saat online kembali.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                        }
-                    }
-                }
-
-                // Lock Task reminder banner if pinning not active yet
-                if (securityReport != null && !securityReport.isLockTaskActive) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onRequestPinning)
-                            .testTag("activate_kiosk_banner")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Lock,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = "Mode Kiosk belum disematkan. Ketuk untuk mengaktifkan Screen Pinning.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-                            Text(
-                                text = "Aktifkan",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                fontWeight = FontWeight.Bold
                             )
                         }
                     }
@@ -591,11 +582,12 @@ fun ExamScreen(
         )
     }
 
-        zoomedImageSource?.let { source ->
-            ZoomableImageOverlay(
-                imageSource = source,
-                onDismiss = { zoomedImageSource = null }
-            )
+            zoomedImageSource?.let { source ->
+                ZoomableImageOverlay(
+                    imageSource = source,
+                    onDismiss = { zoomedImageSource = null }
+                )
+            }
         }
     }
 }
@@ -991,6 +983,198 @@ private fun SummaryRow(
             style = MaterialTheme.typography.labelLarge,
             color = valueColor
         )
+    }
+}
+
+@Composable
+private fun ScreenPinningRequiredOverlay(
+    remainingSeconds: Int,
+    isAwaitingPinDialog: Boolean,
+    onActivatePinning: () -> Unit,
+    onOpenSecuritySettings: () -> Unit
+) {
+    val blockClicksSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .clickable(
+                interactionSource = blockClicksSource,
+                indication = null,
+                onClick = {}
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(20.dp)
+            .testTag("pinning_required_overlay"),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            shape = RoundedCornerShape(22.dp),
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .fillMaxWidth()
+                .border(
+                    1.5.dp,
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                    RoundedCornerShape(22.dp)
+                )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isAwaitingPinDialog) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(30.dp),
+                            strokeWidth = 3.dp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = "Mode Sematkan Layar diperlukan",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
+                }
+
+                // Live timer reminder so student knows exam time continues running
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Timer,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = "Waktu Ujian Berjalan: ${formatDuration(remainingSeconds)}",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+
+                Text(
+                    text = if (isAwaitingPinDialog) {
+                        "Mengaktifkan Mode Kiosk..."
+                    } else {
+                        "Sematkan Layar Diperlukan"
+                    },
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+
+                Text(
+                    text = if (isAwaitingPinDialog) {
+                        "Silakan pilih Setuju / Sematkan pada dialog sistem yang muncul untuk membuka soal ujian."
+                    } else {
+                        "Untuk menjaga keamanan ujian, soal ditahan hingga Mode Sematkan Layar (Screen Pinning) aktif. Silakan aktifkan sekarang untuk melanjutkan."
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+
+                if (!isAwaitingPinDialog) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = onActivatePinning,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 50.dp)
+                                .testTag("activate_pinning_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Aktifkan Sematkan Layar",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onOpenSecuritySettings,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("open_security_settings_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Settings,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Buka Pengaturan Keamanan",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
+                    }
+
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier
+                                    .padding(top = 1.dp)
+                                    .size(16.dp)
+                            )
+                            Text(
+                                text = "Jika popup tidak muncul, buka Pengaturan Keamanan lalu aktifkan fitur Sematkan Aplikasi (App Pinning), kemudian kembali ke halaman ini.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

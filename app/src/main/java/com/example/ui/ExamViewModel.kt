@@ -64,6 +64,7 @@ sealed interface KioskCommand {
     data object StartLockTask : KioskCommand
     data object StopLockTask : KioskCommand
     data object ClearClipboard : KioskCommand
+    data object OpenSecuritySettings : KioskCommand
     data class InstallApk(val apkFilePath: String) : KioskCommand
     data object OpenUnknownSourcesSettings : KioskCommand
     data class OpenBrowserUrl(val url: String) : KioskCommand
@@ -828,6 +829,19 @@ class ExamViewModel @JvmOverloads constructor(
 
     fun requestLockTaskPinning() {
         _kioskCommands.tryEmit(KioskCommand.StartLockTask)
+    }
+
+    fun openSecuritySettingsForPinning() {
+        val state = _uiState.value
+        if (state.stage is ExamStage.InProgress && state.securityReport?.isLockTaskActive != true) {
+            _kioskCommands.tryEmit(KioskCommand.OpenSecuritySettings)
+        }
+    }
+
+    fun notifySecuritySettingsUnavailable() {
+        _kioskCommands.tryEmit(
+            KioskCommand.ShowNotice("Buka Pengaturan > Keamanan di HP Anda dan aktifkan Sematkan Aplikasi.")
+        )
     }
 
     fun notifyBackBlocked() {

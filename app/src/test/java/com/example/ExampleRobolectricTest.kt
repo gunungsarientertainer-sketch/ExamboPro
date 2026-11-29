@@ -1,5 +1,6 @@
 package com.example
 
+import android.app.ActivityManager
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -10,13 +11,17 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.model.ExamOption
+import com.example.data.model.ExamQuestion
 import com.example.data.model.ExamResult
 import com.example.data.model.PackagePreview
 import com.example.data.model.StudentInfo
+import com.example.security.DeviceSecurityReport
 import com.example.ui.ExamStage
 import com.example.ui.UpdateDownloadState
 import com.example.ui.components.RichContentParser
 import com.example.ui.screens.EntryScreen
+import com.example.ui.screens.ExamScreen
 import com.example.ui.screens.ResultScreen
 import com.example.ui.theme.ExambroProTheme
 import org.junit.Assert.assertEquals
@@ -151,5 +156,118 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("result_package_title").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("result_package_subject_chip").performScrollTo().assertIsDisplayed()
     composeTestRule.onNodeWithTag("result_package_class_chip").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `exam screen blocks questions until screen pinning is active`() {
+    var pinningRequested = false
+    var settingsOpened = false
+    val state = ExamStage.InProgress(
+      student = StudentInfo(id = 1, nis = "20260801", name = "Budi Santoso", className = "8A"),
+      packageInfo = PackagePreview(id = 1, title = "UAS Matematika", subjectName = "Matematika", className = "8A"),
+      questions = listOf(
+        ExamQuestion(
+          id = 10,
+          displayNumber = 1,
+          questionText = "Berapakah hasil dari 2 + 2?",
+          options = listOf(ExamOption(originalKey = "A", displayLabel = "A", text = "4"))
+        )
+      ),
+      remainingSeconds = 1800
+    )
+    val unpinnedReport = DeviceSecurityReport(
+      deviceId = "dev1",
+      sessionInfo = "session1",
+      isDebuggerOrAdbActive = false,
+      isEmulator = false,
+      lockTaskModeState = ActivityManager.LOCK_TASK_MODE_NONE
+    )
+
+    composeTestRule.setContent {
+      ExambroProTheme {
+        ExamScreen(
+          state = state,
+          isConnected = true,
+          securityReport = unpinnedReport,
+          onSelectAnswer = { _, _ -> },
+          onToggleDoubtful = {},
+          onNavigateQuestion = {},
+          onPrevious = {},
+          onNext = {},
+          onOpenQuestionGrid = {},
+          onDismissQuestionGrid = {},
+          onOpenSubmitDialog = {},
+          onDismissSubmitDialog = {},
+          onConfirmSubmit = {},
+          onDismissViolationWarning = {},
+          onRequestPinning = { pinningRequested = true },
+          onOpenSecuritySettings = { settingsOpened = true },
+          onBackBlocked = {}
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("pinning_required_overlay").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Berapakah hasil dari 2 + 2?").assertDoesNotExist()
+
+    composeTestRule.mainClock.advanceTimeBy(2500L)
+    composeTestRule.onNodeWithText("Sematkan Layar Diperlukan").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("activate_pinning_button").performScrollTo().performClick()
+    assertTrue(pinningRequested)
+
+    composeTestRule.mainClock.advanceTimeBy(2500L)
+    composeTestRule.onNodeWithTag("open_security_settings_button").performScrollTo().performClick()
+    assertTrue(settingsOpened)
+  }
+
+  @Test
+  fun `exam screen reveals questions when screen pinning is active`() {
+    val state = ExamStage.InProgress(
+      student = StudentInfo(id = 1, nis = "20260801", name = "Budi Santoso", className = "8A"),
+      packageInfo = PackagePreview(id = 1, title = "UAS Matematika", subjectName = "Matematika", className = "8A"),
+      questions = listOf(
+        ExamQuestion(
+          id = 10,
+          displayNumber = 1,
+          questionText = "Berapakah hasil dari 2 + 2?",
+          options = listOf(ExamOption(originalKey = "A", displayLabel = "A", text = "4"))
+        )
+      ),
+      remainingSeconds = 1800
+    )
+    val pinnedReport = DeviceSecurityReport(
+      deviceId = "dev1",
+      sessionInfo = "session1",
+      isDebuggerOrAdbActive = false,
+      isEmulator = false,
+      lockTaskModeState = ActivityManager.LOCK_TASK_MODE_PINNED
+    )
+
+    composeTestRule.setContent {
+      ExambroProTheme {
+        ExamScreen(
+          state = state,
+          isConnected = true,
+          securityReport = pinnedReport,
+          onSelectAnswer = { _, _ -> },
+          onToggleDoubtful = {},
+          onNavigateQuestion = {},
+          onPrevious = {},
+          onNext = {},
+          onOpenQuestionGrid = {},
+          onDismissQuestionGrid = {},
+          onOpenSubmitDialog = {},
+          onDismissSubmitDialog = {},
+          onConfirmSubmit = {},
+          onDismissViolationWarning = {},
+          onRequestPinning = {},
+          onOpenSecuritySettings = {},
+          onBackBlocked = {}
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("pinning_required_overlay").assertDoesNotExist()
+    composeTestRule.onNodeWithText("Berapakah hasil dari 2 + 2?").performScrollTo().assertIsDisplayed()
   }
 }

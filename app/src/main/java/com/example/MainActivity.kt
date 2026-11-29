@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
 
     private var focusLostJob: Job? = null
     private var suppressFocusViolationUntilMs: Long = 0L
+    private var awaitingSecuritySettingsReturn: Boolean = false
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = refreshSecurityReport()
@@ -131,6 +132,9 @@ class MainActivity : ComponentActivity() {
                         }
                         is KioskCommand.ClearClipboard -> {
                             DeviceSecurityChecker.clearClipboard(this@MainActivity)
+                        }
+                        is KioskCommand.OpenSecuritySettings -> {
+                            openSecuritySettingsForPinning()
                         }
                         is KioskCommand.InstallApk -> {
                             installApkFile(command.apkFilePath)
@@ -212,6 +216,7 @@ class MainActivity : ComponentActivity() {
                                 onConfirmSubmit = { viewModel.submitExam(isAutoTimeout = false) },
                                 onDismissViolationWarning = viewModel::dismissViolationWarning,
                                 onRequestPinning = viewModel::requestLockTaskPinning,
+                                onOpenSecuritySettings = viewModel::openSecuritySettingsForPinning,
                                 onBackBlocked = viewModel::notifyBackBlocked
                             )
                         }
@@ -246,8 +251,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        val returnedFromSecuritySettings = awaitingSecuritySettingsReturn
+        awaitingSecuritySettingsReturn = false
         refreshSecurityReport()
         viewModel.syncInstallPermissionOnResume(packageManager.canRequestPackageInstalls())
+        if (returnedFromSecuritySettings) {
+            val latestState = viewModel.uiState.value
+            if (latestState.stage is ExamStage.InProgress &&
+                !latestState.stage.isSubmitting &&
+                latestState.securityReport?.isLockTaskActive != true
+            ) {
+                suppressFocusViolationUntilMs = SystemClock.elapsedRealtime() + 2500L
+                viewModel.requestLockTaskPinning()
+            }
+        }
         if (isInMultiWindowMode) {
             reportIfExamInProgress(
                 violationType = "SPLIT_SCREEN",
@@ -272,7 +289,7 @@ class MainActivity : ComponentActivity() {
             !stage.showSubmitDialog &&
             !stage.showQuestionGridSheet
         ) {
-            if (SystemClock.elapsedRealtime() < suppressFocusViolationUntilMs) {
+            if (awaitingSecuritySettingsReturn || SystemClock.elapsedRealtime() < suppressFocusViolationUntilMs) {
                 return
             }
             focusLostJob?.cancel()
@@ -280,7 +297,8 @@ class MainActivity : ComponentActivity() {
                 // Grace delay distinguishes brief system pinning dialogs from pulling notification shade or switching apps
                 delay(1500L)
                 val latestStage = viewModel.uiState.value.stage
-                if (latestStage is ExamStage.InProgress &&
+                if (!awaitingSecuritySettingsReturn &&
+                    latestStage is ExamStage.InProgress &&
                     !latestStage.isSubmitting &&
                     !latestStage.showSubmitDialog &&
                     !latestStage.showQuestionGridSheet
@@ -296,7 +314,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (SystemClock.elapsedRealtime() >= suppressFocusViolationUntilMs) {
+        if (!awaitingSecuritySettingsReturn && SystemClock.elapsedRealtime() >= suppressFocusViolationUntilMs) {
             reportIfExamInProgress(
                 violationType = "BACKGROUND_ATTEMPT",
                 detail = "Siswa mencoba keluar aplikasi melalui tombol Home atau Recent Apps"
@@ -306,7 +324,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isChangingConfigurations && SystemClock.elapsedRealtime() >= suppressFocusViolationUntilMs) {
+        if (!isChangingConfigurations &&
+            !awaitingSecuritySettingsReturn &&
+            SystemClock.elapsedRealtime() >= suppressFocusViolationUntilMs
+        ) {
             reportIfExamInProgress(
                 violationType = "BACKGROUND_ATTEMPT",
                 detail = "Jendela ujian berpindah ke latar belakang"
@@ -374,6 +395,26 @@ class MainActivity : ComponentActivity() {
             } catch (_: Exception) {
             }
         }
+    }
+
+    private fun openSecuritySettingsForPinning() {
+        val state = viewModel.uiState.value
+        if (state.stage !is ExamStage.InProgress || state.securityReport?.isLockTaskActive == true) return
+
+        awaitingSecuritySettingsReturn = true
+        val intents = listOf(
+            Intent(Settings.ACTION_SECURITY_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS)
+        )
+        for (intent in intents) {
+            try {
+                startActivity(intent)
+                return
+            } catch (_: Exception) {
+            }
+        }
+        awaitingSecuritySettingsReturn = false
+        viewModel.notifySecuritySettingsUnavailable()
     }
 
     private fun openExternalUrl(url: String) {
