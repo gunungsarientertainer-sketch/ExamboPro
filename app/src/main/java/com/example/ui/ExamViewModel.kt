@@ -103,7 +103,10 @@ sealed interface ExamStage {
     data class Submitted(
         val student: StudentInfo? = null,
         val packageInfo: PackagePreview? = null,
-        val result: ExamResult
+        val result: ExamResult,
+        val answeredCount: Int? = null,
+        val totalQuestions: Int = 0,
+        val submittedAtMillis: Long = System.currentTimeMillis()
     ) : ExamStage
 }
 
@@ -489,17 +492,28 @@ class ExamViewModel @JvmOverloads constructor(
                 when (session.status) {
                     "SUBMITTED" -> {
                         timerJob?.cancel()
+                        val totalQ = session.result?.totalQuestions?.takeIf { it > 0 }
+                            ?: session.questions.size.takeIf { it > 0 }
+                            ?: pkg.questionCount
+                        val answeredQ = if (session.questions.isNotEmpty() || session.answers.isNotEmpty()) {
+                            session.answers.size
+                        } else {
+                            null
+                        }
                         _uiState.update {
                             it.copy(
                                 stage = ExamStage.Submitted(
                                     student = student,
                                     packageInfo = pkg,
-                                    result = session.result ?: ExamResult(
-                                        totalQuestions = session.questions.size
-                                    )
+                                    result = session.result ?: ExamResult(totalQuestions = totalQ),
+                                    answeredCount = answeredQ,
+                                    totalQuestions = totalQ,
+                                    submittedAtMillis = normalizeEpochMillis(session.result?.submittedAt)
+                                        ?: System.currentTimeMillis()
                                 )
                             )
                         }
+                        _kioskCommands.tryEmit(KioskCommand.ClearClipboard)
                     }
                     "LOCKED_VIOLATION" -> {
                         timerJob?.cancel()
@@ -841,6 +855,7 @@ class ExamViewModel @JvmOverloads constructor(
                 is ApiResult.Success -> {
                     timerJob?.cancel()
                     val data = res.data
+                    val totalQ = data.totalQuestions.takeIf { it > 0 } ?: current.questions.size
                     _uiState.update {
                         it.copy(
                             stage = ExamStage.Submitted(
@@ -849,11 +864,15 @@ class ExamViewModel @JvmOverloads constructor(
                                 result = ExamResult(
                                     score = data.score,
                                     correctCount = data.correctCount,
-                                    totalQuestions = data.totalQuestions
-                                )
+                                    totalQuestions = totalQ
+                                ),
+                                answeredCount = current.answeredCount,
+                                totalQuestions = totalQ,
+                                submittedAtMillis = System.currentTimeMillis()
                             )
                         )
                     }
+                    _kioskCommands.tryEmit(KioskCommand.ClearClipboard)
                 }
                 is ApiResult.Locked -> {
                     transitionToLocked(
@@ -952,15 +971,29 @@ class ExamViewModel @JvmOverloads constructor(
                             _kioskCommands.tryEmit(KioskCommand.StartLockTask)
                         }
                         "SUBMITTED" -> {
+                            val resolvedPkg = session.packageInfo ?: locked.packageInfo
+                            val totalQ = session.result?.totalQuestions?.takeIf { it > 0 }
+                                ?: session.questions.size.takeIf { it > 0 }
+                                ?: (resolvedPkg?.questionCount ?: 0)
+                            val answeredQ = if (session.questions.isNotEmpty() || session.answers.isNotEmpty()) {
+                                session.answers.size
+                            } else {
+                                null
+                            }
                             _uiState.update {
                                 it.copy(
                                     stage = ExamStage.Submitted(
                                         student = session.student ?: locked.student,
-                                        packageInfo = session.packageInfo ?: locked.packageInfo,
-                                        result = session.result ?: ExamResult()
+                                        packageInfo = resolvedPkg,
+                                        result = session.result ?: ExamResult(totalQuestions = totalQ),
+                                        answeredCount = answeredQ,
+                                        totalQuestions = totalQ,
+                                        submittedAtMillis = normalizeEpochMillis(session.result?.submittedAt)
+                                            ?: System.currentTimeMillis()
                                     )
                                 )
                             }
+                            _kioskCommands.tryEmit(KioskCommand.ClearClipboard)
                         }
                         else -> {
                             updateLocked {
@@ -1039,6 +1072,11 @@ class ExamViewModel @JvmOverloads constructor(
         is ApiResult.NetworkError -> result.message
         is ApiResult.HttpError -> result.message
         is ApiResult.Success -> ""
+    }
+
+    private fun normalizeEpochMillis(rawTimestamp: Long?): Long? {
+        if (rawTimestamp == null || rawTimestamp <= 0L) return null
+        return if (rawTimestamp < 10_000_000_000L) rawTimestamp * 1000L else rawTimestamp
     }
 
     override fun onCleared() {
