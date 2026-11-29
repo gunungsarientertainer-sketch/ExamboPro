@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
@@ -13,7 +14,9 @@ import com.example.data.model.ExamResult
 import com.example.data.model.PackagePreview
 import com.example.data.model.StudentInfo
 import com.example.ui.ExamStage
+import com.example.ui.UpdateDownloadState
 import com.example.ui.components.RichContentParser
+import com.example.ui.screens.EntryScreen
 import com.example.ui.screens.ResultScreen
 import com.example.ui.theme.ExambroProTheme
 import org.junit.Assert.assertEquals
@@ -45,6 +48,41 @@ class ExampleRobolectricTest {
     assertTrue(result.spanStyles.any { it.item.baselineShift == BaselineShift.Subscript })
     assertTrue(result.spanStyles.any { it.item.baselineShift == BaselineShift.Superscript })
     assertTrue(result.spanStyles.any { it.item.fontWeight == FontWeight.Bold })
+  }
+
+  @Test
+  fun `entry screen opens exam rules dialog on button click`() {
+    composeTestRule.setContent {
+      ExambroProTheme {
+        EntryScreen(
+          state = ExamStage.Entry(),
+          isConnected = true,
+          securityReport = null,
+          availableUpdate = null,
+          showUpdateDialog = false,
+          updateDownloadState = UpdateDownloadState.Idle,
+          onOpenUpdateDialog = {},
+          onDismissUpdateDialog = {},
+          onStartUpdate = {},
+          onCancelUpdateDownload = {},
+          onInstallUpdate = {},
+          onEntryModeSelected = {},
+          onTokenChanged = {},
+          onResolveToken = {},
+          onQrScanned = {},
+          onResumeScanner = {},
+          onPauseScanner = {},
+          onClearPackage = {},
+          onNisChanged = {},
+          onPinChanged = {},
+          onVerifyAndStart = {}
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("view_exam_rules_button").performScrollTo().performClick()
+    composeTestRule.onNodeWithText("Tata Tertib Ujian").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("violation_rules_box").performScrollTo().assertIsDisplayed()
   }
 
   @Test

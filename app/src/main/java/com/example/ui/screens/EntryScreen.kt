@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Password
@@ -130,6 +131,7 @@ fun EntryScreen(
 ) {
     val focusManager = LocalFocusManager.current
     var pinVisible by remember { mutableStateOf(false) }
+    var showExamRulesDialog by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
 
     Column(
@@ -678,13 +680,37 @@ fun EntryScreen(
                     }
 
                     Text(
-                        text = "Dengan menekan Mulai, layar akan masuk ke Mode Kiosk (Screen Pinning). Jangan keluar aplikasi atau melakukan screenshot.",
+                        text = "Dengan menekan Mulai, layar akan masuk ke Mode Kiosk (Screen Pinning) dan pengawasan pelanggaran aktif selama ujian.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+
+                    OutlinedButton(
+                        onClick = { showExamRulesDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("view_exam_rules_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Info,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Lihat Tata Tertib Ujian",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
             }
         }
+    }
+
+    if (showExamRulesDialog) {
+        ExamRulesDialog(onDismiss = { showExamRulesDialog = false })
     }
 
     if (showUpdateDialog && availableUpdate != null) {
@@ -994,6 +1020,141 @@ private fun ErrorBanner(message: String) {
                 text = message,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onErrorContainer
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExamRulesDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Filled.Security,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        title = {
+            Text(
+                text = "Tata Tertib Ujian",
+                style = MaterialTheme.typography.titleLarge
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ExamRuleItem(
+                    number = "1",
+                    title = "Wajib Screen Pinning (Mode Kiosk)",
+                    body = "Setujui permintaan Sematkan Layar (Screen Pinning) saat ujian dimulai dan jangan melepas penyematan sebelum ujian selesai."
+                )
+                ExamRuleItem(
+                    number = "2",
+                    title = "Larangan Selama Ujian",
+                    body = "Dilarang menekan tombol Home, Recent Apps, menarik panel notifikasi, membuka Split-Screen, melakukan screenshot/rekam layar, memakai fitur mengambang/Bola Pintasan, atau menyambungkan layar eksternal."
+                )
+
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("violation_rules_box")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.WarningAmber,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Konsekuensi Pelanggaran",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                        Text(
+                            text = "• Berpindah layar, menekan Home/Recent Apps, kehilangan fokus > 1,5 detik, atau melepas Screen Pinning otomatis mengurangi kuota pelanggaran dan tercatat di Live Monitoring pengawas.\n• Jika mencapai batas maksimal (sesuai paket ujian, umumnya 3 kali), sesi ujian otomatis terkunci.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
+
+                ExamRuleItem(
+                    number = "3",
+                    title = "Penanganan Saat Layar Terkunci",
+                    body = "Jika muncul layar merah terkunci, jangan menutup paksa aplikasi atau me-restart HP. Segera lapor ke pengawas ruang untuk membuka kunci, lalu ketuk Periksa Status Buka Kunci."
+                )
+                ExamRuleItem(
+                    number = "4",
+                    title = "Gangguan Sinyal & Selesai Ujian",
+                    body = "Jika koneksi terputus sementara, tetap di halaman ujian (jawaban diantrekan otomatis). Saat selesai, tunggu hingga muncul Bukti Pengumpulan berstatus Tercatat sebelum keluar dari Mode Ujian."
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("close_exam_rules_button")
+            ) {
+                Text("Saya Mengerti")
+            }
+        }
+    )
+}
+
+@Composable
+private fun ExamRuleItem(
+    number: String,
+    title: String,
+    body: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = number,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
     }
