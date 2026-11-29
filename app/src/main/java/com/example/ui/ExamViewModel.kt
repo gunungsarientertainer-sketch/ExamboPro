@@ -136,6 +136,8 @@ data class ExamUiState(
     val stage: ExamStage = ExamStage.Entry(),
     val isConnected: Boolean = true,
     val securityReport: DeviceSecurityReport? = null,
+    val hasWindowFocus: Boolean = true,
+    val pinningPromptNonce: Int = 0,
     val availableUpdate: AvailableUpdate? = null,
     val showUpdateDialog: Boolean = false,
     val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle
@@ -323,6 +325,10 @@ class ExamViewModel @JvmOverloads constructor(
         if (connected && previouslyDisconnected) {
             flushPendingQueues()
         }
+    }
+
+    fun updateWindowFocus(hasFocus: Boolean) {
+        _uiState.update { it.copy(hasWindowFocus = hasFocus) }
     }
 
     fun updateSecurityReport(report: DeviceSecurityReport) {
@@ -701,7 +707,7 @@ class ExamViewModel @JvmOverloads constructor(
                         }
                         startServerSyncedTimer(session.remainingSeconds)
                         _kioskCommands.tryEmit(KioskCommand.ClearClipboard)
-                        _kioskCommands.tryEmit(KioskCommand.StartLockTask)
+                        emitStartLockTask()
                     }
                 }
             }
@@ -828,6 +834,11 @@ class ExamViewModel @JvmOverloads constructor(
     }
 
     fun requestLockTaskPinning() {
+        emitStartLockTask()
+    }
+
+    private fun emitStartLockTask() {
+        _uiState.update { it.copy(pinningPromptNonce = it.pinningPromptNonce + 1) }
         _kioskCommands.tryEmit(KioskCommand.StartLockTask)
     }
 
@@ -1131,7 +1142,7 @@ class ExamViewModel @JvmOverloads constructor(
                             }
                             startServerSyncedTimer(session.remainingSeconds)
                             _kioskCommands.tryEmit(KioskCommand.ClearClipboard)
-                            _kioskCommands.tryEmit(KioskCommand.StartLockTask)
+                            emitStartLockTask()
                         }
                         "SUBMITTED" -> {
                             val resolvedPkg = session.packageInfo ?: locked.packageInfo
