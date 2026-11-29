@@ -204,8 +204,6 @@ class MainActivity : ComponentActivity() {
                                 state = stage,
                                 isConnected = uiState.isConnected,
                                 securityReport = uiState.securityReport,
-                                hasWindowFocus = uiState.hasWindowFocus,
-                                pinningPromptNonce = uiState.pinningPromptNonce,
                                 onSelectAnswer = viewModel::selectAnswer,
                                 onToggleDoubtful = viewModel::toggleDoubtful,
                                 onNavigateQuestion = viewModel::navigateToQuestion,
@@ -277,7 +275,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        viewModel.updateWindowFocus(hasFocus)
         refreshSecurityReport()
 
         if (hasFocus) {

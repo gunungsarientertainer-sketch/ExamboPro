@@ -3,7 +3,6 @@ package com.example
 import android.app.ActivityManager
 import android.content.Context
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
@@ -164,7 +163,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `exam screen blocks questions until screen pinning is active`() {
+  fun `exam screen blocks questions and shows steady pinning overlay when unpinned`() {
     var pinningRequested = false
     var settingsOpened = false
     val state = ExamStage.InProgress(
@@ -213,81 +212,16 @@ class ExampleRobolectricTest {
     }
 
     composeTestRule.onNodeWithTag("pinning_required_overlay").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("pinning_loading_view").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("pinning_status_header").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Menunggu Sematkan Layar").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Waktu Ujian Berjalan: 30:00").assertIsDisplayed()
     composeTestRule.onNodeWithText("Berapakah hasil dari 2 + 2?").assertDoesNotExist()
 
-    composeTestRule.mainClock.advanceTimeBy(1400L)
-    composeTestRule.onNodeWithTag("pinning_required_card").assertIsDisplayed()
-    composeTestRule.onNodeWithText("Sematkan Layar Diperlukan").assertIsDisplayed()
     composeTestRule.onNodeWithTag("activate_pinning_button").performScrollTo().performClick()
     assertTrue(pinningRequested)
 
     composeTestRule.onNodeWithTag("open_security_settings_button").performScrollTo().performClick()
     assertTrue(settingsOpened)
-  }
-
-  @Test
-  fun `exam screen keeps loading view while system pinning dialog holds focus and shows card after refusal`() {
-    var hasFocus by mutableStateOf(false)
-    var promptNonce by mutableIntStateOf(1)
-    val state = ExamStage.InProgress(
-      student = StudentInfo(id = 1, nis = "20260801", name = "Budi Santoso", className = "8A"),
-      packageInfo = PackagePreview(id = 1, title = "UAS Matematika", subjectName = "Matematika", className = "8A"),
-      questions = listOf(
-        ExamQuestion(
-          id = 10,
-          displayNumber = 1,
-          questionText = "Berapakah hasil dari 2 + 2?",
-          options = listOf(ExamOption(originalKey = "A", displayLabel = "A", text = "4"))
-        )
-      ),
-      remainingSeconds = 1800
-    )
-    val unpinnedReport = DeviceSecurityReport(
-      deviceId = "dev1",
-      sessionInfo = "session1",
-      isDebuggerOrAdbActive = false,
-      isEmulator = false,
-      lockTaskModeState = ActivityManager.LOCK_TASK_MODE_NONE
-    )
-
-    composeTestRule.setContent {
-      ExambroProTheme {
-        ExamScreen(
-          state = state,
-          isConnected = true,
-          securityReport = unpinnedReport,
-          hasWindowFocus = hasFocus,
-          pinningPromptNonce = promptNonce,
-          onSelectAnswer = { _, _ -> },
-          onToggleDoubtful = {},
-          onNavigateQuestion = {},
-          onPrevious = {},
-          onNext = {},
-          onOpenQuestionGrid = {},
-          onDismissQuestionGrid = {},
-          onOpenSubmitDialog = {},
-          onDismissSubmitDialog = {},
-          onConfirmSubmit = {},
-          onDismissViolationWarning = {},
-          onRequestPinning = { promptNonce += 1 },
-          onOpenSecuritySettings = {},
-          onBackBlocked = {}
-        )
-      }
-    }
-
-    // Even after 5 seconds while OS dialog holds focus, only clean loading view is shown (no overlap)
-    composeTestRule.mainClock.advanceTimeBy(5000L)
-    composeTestRule.onNodeWithTag("pinning_loading_view").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("pinning_required_card").assertDoesNotExist()
-
-    // Student declines OS dialog -> window focus returns while lockTask remains inactive
-    hasFocus = true
-    composeTestRule.waitForIdle()
-    composeTestRule.mainClock.advanceTimeBy(300L)
-    composeTestRule.onNodeWithTag("pinning_required_card").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("activate_pinning_button").assertIsDisplayed()
   }
 
   @Test
