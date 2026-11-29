@@ -775,12 +775,14 @@ fun EntryScreen(
                                     )
                                 }
                                 val downloadedMb = updateDownloadState.downloadedBytes / (1024f * 1024f)
+                                val downloadedText = "%.1f".format(downloadedMb)
                                 val progressText = if (updateDownloadState.totalBytes > 0L && updateDownloadState.progress != null) {
                                     val totalMb = updateDownloadState.totalBytes / (1024f * 1024f)
-                                    val pct = (updateDownloadState.progress * 100).toInt()
-                                    "Mengunduh pembaruan... $pct% (%.1f / %.1f MB)".format(downloadedMb, totalMb)
+                                    val totalText = "%.1f".format(totalMb)
+                                    val pct = (updateDownloadState.progress * 100).toInt().coerceIn(0, 100)
+                                    "Mengunduh pembaruan... $pct% ($downloadedText / $totalText MB)"
                                 } else {
-                                    "Mengunduh pembaruan... %.1f MB".format(downloadedMb)
+                                    "Mengunduh pembaruan... $downloadedText MB"
                                 }
                                 Text(
                                     text = progressText,

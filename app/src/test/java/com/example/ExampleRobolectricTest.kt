@@ -20,6 +20,7 @@ import com.example.data.model.ExamQuestion
 import com.example.data.model.ExamResult
 import com.example.data.model.PackagePreview
 import com.example.data.model.StudentInfo
+import com.example.data.remote.AvailableUpdate
 import com.example.security.DeviceSecurityReport
 import com.example.ui.ExamStage
 import com.example.ui.UpdateDownloadState
@@ -338,5 +339,71 @@ class ExampleRobolectricTest {
 
     composeTestRule.onNodeWithTag("pinning_required_overlay").assertDoesNotExist()
     composeTestRule.onNodeWithText("Berapakah hasil dari 2 + 2?").performScrollTo().assertIsDisplayed()
+  }
+
+  @Test
+  fun `entry screen update dialog renders downloading ready and failed states without crash`() {
+    var downloadState: UpdateDownloadState by mutableStateOf(UpdateDownloadState.Idle)
+    val update = AvailableUpdate(
+      versionName = "1.2.0",
+      releaseNotes = "Perbaikan kestabilan.",
+      downloadUrl = "https://example.com/ExambroPro-1.2.0.apk",
+      isDirectApk = true,
+      expectedSizeBytes = 10_485_760L
+    )
+
+    composeTestRule.setContent {
+      ExambroProTheme {
+        EntryScreen(
+          state = ExamStage.Entry(),
+          isConnected = true,
+          securityReport = null,
+          availableUpdate = update,
+          showUpdateDialog = true,
+          updateDownloadState = downloadState,
+          onOpenUpdateDialog = {},
+          onDismissUpdateDialog = {},
+          onStartUpdate = {
+            downloadState = UpdateDownloadState.Downloading(
+              progress = 0f,
+              downloadedBytes = 0L,
+              totalBytes = 10_485_760L
+            )
+          },
+          onCancelUpdateDownload = {},
+          onInstallUpdate = {},
+          onEntryModeSelected = {},
+          onTokenChanged = {},
+          onResolveToken = {},
+          onQrScanned = {},
+          onResumeScanner = {},
+          onPauseScanner = {},
+          onClearPackage = {},
+          onNisChanged = {},
+          onPinChanged = {},
+          onVerifyAndStart = {}
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("download_update_button").performClick()
+    composeTestRule.onNodeWithTag("update_download_progress").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("cancel_update_download_button").assertIsDisplayed()
+
+    downloadState = UpdateDownloadState.Downloading(
+      progress = null,
+      downloadedBytes = 2_097_152L,
+      totalBytes = 0L
+    )
+    composeTestRule.onNodeWithTag("update_download_progress").assertIsDisplayed()
+
+    downloadState = UpdateDownloadState.ReadyToInstall(
+      apkFilePath = "/tmp/ExambroPro-1.2.0.apk",
+      needsInstallPermission = true
+    )
+    composeTestRule.onNodeWithTag("install_update_button").assertIsDisplayed()
+
+    downloadState = UpdateDownloadState.Failed("Koneksi terputus.")
+    composeTestRule.onNodeWithTag("retry_update_button").assertIsDisplayed()
   }
 }
