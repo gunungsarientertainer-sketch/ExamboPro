@@ -10,7 +10,10 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.WindowManager
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -129,6 +132,15 @@ class MainActivity : ComponentActivity() {
                         is KioskCommand.ClearClipboard -> {
                             DeviceSecurityChecker.clearClipboard(this@MainActivity)
                         }
+                        is KioskCommand.InstallApk -> {
+                            installApkFile(command.apkFilePath)
+                        }
+                        is KioskCommand.OpenUnknownSourcesSettings -> {
+                            openUnknownSourcesSettings()
+                        }
+                        is KioskCommand.OpenBrowserUrl -> {
+                            openExternalUrl(command.url)
+                        }
                         is KioskCommand.ShowNotice -> {
                             snackbarHostState.showSnackbar(command.message)
                         }
@@ -156,9 +168,21 @@ class MainActivity : ComponentActivity() {
                                 securityReport = uiState.securityReport,
                                 availableUpdate = uiState.availableUpdate,
                                 showUpdateDialog = uiState.showUpdateDialog,
+                                updateDownloadState = uiState.updateDownloadState,
                                 onOpenUpdateDialog = viewModel::openUpdateDialog,
                                 onDismissUpdateDialog = viewModel::dismissUpdateDialog,
-                                onDownloadUpdate = { url -> openExternalUrl(url) },
+                                onStartUpdate = {
+                                    viewModel.startInAppUpdate(
+                                        cacheDir = cacheDir,
+                                        canRequestPackageInstalls = packageManager.canRequestPackageInstalls()
+                                    )
+                                },
+                                onCancelUpdateDownload = viewModel::cancelUpdateDownload,
+                                onInstallUpdate = {
+                                    viewModel.installDownloadedUpdate(
+                                        canRequestPackageInstalls = packageManager.canRequestPackageInstalls()
+                                    )
+                                },
                                 onEntryModeSelected = viewModel::setEntryMode,
                                 onTokenChanged = viewModel::onTokenChanged,
                                 onResolveToken = viewModel::resolveManualToken,
@@ -223,6 +247,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshSecurityReport()
+        viewModel.syncInstallPermissionOnResume(packageManager.canRequestPackageInstalls())
         if (isInMultiWindowMode) {
             reportIfExamInProgress(
                 violationType = "SPLIT_SCREEN",
@@ -314,6 +339,40 @@ class MainActivity : ComponentActivity() {
         val stage = viewModel.uiState.value.stage
         if (stage is ExamStage.InProgress && !stage.isSubmitting) {
             viewModel.reportViolation(violationType = violationType, detail = detail)
+        }
+    }
+
+    private fun installApkFile(apkFilePath: String) {
+        try {
+            val file = File(apkFilePath)
+            if (!file.exists()) return
+            val contentUri = FileProvider.getUriForFile(
+                this,
+                "${BuildConfig.APPLICATION_ID}.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun openUnknownSourcesSettings() {
+        try {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")
+            )
+            startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))
+            } catch (_: Exception) {
+            }
         }
     }
 

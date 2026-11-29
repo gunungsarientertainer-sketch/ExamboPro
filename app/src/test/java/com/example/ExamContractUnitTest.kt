@@ -4,6 +4,7 @@ import com.example.data.model.ExamSessionResponse
 import com.example.data.model.ResolveResponse
 import com.example.data.model.VerifyResponse
 import com.example.data.remote.AppUpdateChecker
+import com.example.data.remote.GitHubRelease
 import com.example.data.remote.NetworkModule
 import com.example.data.repository.ExamRepository
 import com.example.data.repository.QrParseResult
@@ -183,5 +184,28 @@ class ExamContractUnitTest {
         assertTrue(AppUpdateChecker.compareVersions("v1.2.0", "1.1.9") > 0)
         assertEquals(0, AppUpdateChecker.compareVersions("v1.1.3", "1.1.3"))
         assertTrue(AppUpdateChecker.compareVersions("1.1.2", "1.1.10") < 0)
+    }
+
+    @Test
+    fun deserialize_githubRelease_extractsApkAssetAndSize() {
+        val releaseJson = """
+            {
+              "tag_name": "v1.1.12",
+              "body": "Perbaikan anti-curang",
+              "html_url": "https://github.com/org/repo/releases/tag/v1.1.12",
+              "assets": [
+                {
+                  "name": "ExambroPro-release.apk",
+                  "size": 19824120,
+                  "browser_download_url": "https://github.com/org/repo/releases/download/v1.1.12/ExambroPro-release.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        val release = json.decodeFromString<GitHubRelease>(releaseJson)
+        assertEquals("v1.1.12", release.tagName)
+        assertEquals(1, release.assets.size)
+        assertEquals(19824120L, release.assets.first().size)
+        assertTrue(release.assets.first().name.endsWith(".apk"))
     }
 }
