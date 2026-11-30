@@ -84,7 +84,8 @@ sealed interface ExamStage {
         val resolveError: String? = null,
         val isVerifying: Boolean = false,
         val verifyError: String? = null,
-        val isScannerPaused: Boolean = false
+        val isScannerPaused: Boolean = false,
+        val sessionNotice: String? = null
     ) : ExamStage
 
     data class InProgress(
@@ -143,7 +144,8 @@ data class ExamUiState(
 
 class ExamViewModel @JvmOverloads constructor(
     private val repository: ExamRepository = ExamRepository(),
-    private val enforceStrictHardwareChecks: Boolean = !BuildConfig.DEBUG
+    private val enforceStrictHardwareChecks: Boolean = !BuildConfig.DEBUG,
+    private val sessionSyncIntervalMs: Long = 10_000L
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ExamUiState())
@@ -153,6 +155,7 @@ class ExamViewModel @JvmOverloads constructor(
     val kioskCommands: SharedFlow<KioskCommand> = _kioskCommands.asSharedFlow()
 
     private var timerJob: Job? = null
+    private var sessionSyncJob: Job? = null
     private var updateDownloadJob: Job? = null
     private var lastSubmittedVerifyRequest: VerifyRequest? = null
 
@@ -385,6 +388,10 @@ class ExamViewModel @JvmOverloads constructor(
 
     // --- Entry Screen Actions ---
 
+    fun dismissSessionNotice() {
+        updateEntry { copy(sessionNotice = null) }
+    }
+
     fun setEntryMode(mode: EntryMode) {
         updateEntry {
             val shouldPause = mode != EntryMode.QR_SCAN || resolvedPackage != null
@@ -392,6 +399,7 @@ class ExamViewModel @JvmOverloads constructor(
                 entryMode = mode,
                 resolveError = null,
                 verifyError = null,
+                sessionNotice = null,
                 isScannerPaused = shouldPause
             )
         }
@@ -642,6 +650,7 @@ class ExamViewModel @JvmOverloads constructor(
                 when (session.status) {
                     "SUBMITTED" -> {
                         timerJob?.cancel()
+                        sessionSyncJob?.cancel()
                         val totalQ = session.result?.totalQuestions?.takeIf { it > 0 }
                             ?: session.questions.size.takeIf { it > 0 }
                             ?: pkg.questionCount
@@ -667,6 +676,7 @@ class ExamViewModel @JvmOverloads constructor(
                     }
                     "LOCKED_VIOLATION" -> {
                         timerJob?.cancel()
+                        sessionSyncJob?.cancel()
                         _uiState.update {
                             it.copy(
                                 stage = ExamStage.Locked(
@@ -700,6 +710,7 @@ class ExamViewModel @JvmOverloads constructor(
                             )
                         }
                         startServerSyncedTimer(session.remainingSeconds)
+                        startSessionStatusPolling()
                         _kioskCommands.tryEmit(KioskCommand.ClearClipboard)
                         emitStartLockTask()
                     }
@@ -707,6 +718,7 @@ class ExamViewModel @JvmOverloads constructor(
             }
             is ApiResult.Locked -> {
                 timerJob?.cancel()
+                sessionSyncJob?.cancel()
                 _uiState.update {
                     it.copy(
                         stage = ExamStage.Locked(
@@ -717,6 +729,19 @@ class ExamViewModel @JvmOverloads constructor(
                             lockReason = sessionRes.detail ?: sessionRes.message
                         )
                     )
+                }
+            }
+            is ApiResult.Unauthorized -> {
+                val activeStage = _uiState.value.stage
+                if (activeStage is ExamStage.InProgress || activeStage is ExamStage.Locked) {
+                    handleSessionTerminated(sessionRes.message)
+                } else {
+                    updateEntry {
+                        copy(
+                            isVerifying = false,
+                            verifyError = extractMessage(sessionRes)
+                        )
+                    }
                 }
             }
             else -> {
@@ -751,6 +776,72 @@ class ExamViewModel @JvmOverloads constructor(
                     break
                 }
                 delay(1000L)
+            }
+        }
+    }
+
+    private fun startSessionStatusPolling() {
+        sessionSyncJob?.cancel()
+        if (sessionSyncIntervalMs <= 0L) return
+        sessionSyncJob = viewModelScope.launch {
+            while (true) {
+                delay(sessionSyncIntervalMs)
+                val current = _uiState.value.stage as? ExamStage.InProgress ?: break
+                if (current.isSubmitting || !_uiState.value.isConnected) continue
+
+                when (val res = repository.getExamSession()) {
+                    is ApiResult.Unauthorized -> {
+                        handleSessionTerminated(res.message)
+                        break
+                    }
+                    is ApiResult.Locked -> {
+                        transitionToLocked(
+                            violationCount = res.violationCount,
+                            maxAllowed = res.maxViolationsAllowed,
+                            reason = res.detail ?: res.message
+                        )
+                        break
+                    }
+                    is ApiResult.AlreadySubmitted -> {
+                        loadExamSession(current.student, current.packageInfo)
+                        break
+                    }
+                    is ApiResult.Success -> {
+                        val session = res.data
+                        when (session.status) {
+                            "SUBMITTED" -> {
+                                loadExamSession(current.student, current.packageInfo)
+                                break
+                            }
+                            "LOCKED_VIOLATION" -> {
+                                transitionToLocked(
+                                    violationCount = session.violationCount,
+                                    maxAllowed = session.maxViolationsAllowed,
+                                    reason = "Sesi ujian terkunci karena melewati batas pelanggaran."
+                                )
+                                break
+                            }
+                            "IN_PROGRESS" -> {
+                                val latest = _uiState.value.stage as? ExamStage.InProgress ?: break
+                                if (!latest.isSubmitting) {
+                                    val serverRemaining = session.remainingSeconds.coerceAtLeast(0)
+                                    val drift = kotlin.math.abs(latest.remainingSeconds - serverRemaining)
+                                    updateInProgress {
+                                        copy(
+                                            violationCount = maxOf(violationCount, session.violationCount),
+                                            maxViolationsAllowed = session.maxViolationsAllowed,
+                                            remainingSeconds = if (drift > 3) serverRemaining else remainingSeconds
+                                        )
+                                    }
+                                    if (drift > 3) {
+                                        startServerSyncedTimer(serverRemaining)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    else -> Unit
+                }
             }
         }
     }
@@ -862,6 +953,10 @@ class ExamViewModel @JvmOverloads constructor(
     private suspend fun flushPendingAnswers() {
         answerFlushMutex.withLock {
             while (pendingAnswerQueue.isNotEmpty()) {
+                if (_uiState.value.stage !is ExamStage.InProgress) {
+                    pendingAnswerQueue.clear()
+                    return
+                }
                 val entry = pendingAnswerQueue.entries.first()
                 val qId = entry.key
                 val selected = entry.value
@@ -897,6 +992,11 @@ class ExamViewModel @JvmOverloads constructor(
                     is ApiResult.AlreadySubmitted -> {
                         pendingAnswerQueue.clear()
                         loadExamSession()
+                        return
+                    }
+                    is ApiResult.Unauthorized -> {
+                        pendingAnswerQueue.clear()
+                        handleSessionTerminated(res.message)
                         return
                     }
                     is ApiResult.NetworkError -> {
@@ -972,6 +1072,10 @@ class ExamViewModel @JvmOverloads constructor(
             is ApiResult.AlreadySubmitted -> {
                 loadExamSession()
             }
+            is ApiResult.Unauthorized -> {
+                pendingViolationQueue.clear()
+                handleSessionTerminated(res.message)
+            }
             is ApiResult.NetworkError -> {
                 pendingViolationQueue.add(violationType to detail)
             }
@@ -991,6 +1095,7 @@ class ExamViewModel @JvmOverloads constructor(
 
     private fun transitionToLocked(violationCount: Int?, maxAllowed: Int?, reason: String) {
         timerJob?.cancel()
+        sessionSyncJob?.cancel()
         val current = _uiState.value.stage as? ExamStage.InProgress
         _uiState.update {
             it.copy(
@@ -1021,6 +1126,7 @@ class ExamViewModel @JvmOverloads constructor(
             when (val res = repository.submitExam()) {
                 is ApiResult.Success -> {
                     timerJob?.cancel()
+                    sessionSyncJob?.cancel()
                     val data = res.data
                     val totalQ = data.totalQuestions.takeIf { it > 0 } ?: current.questions.size
                     _uiState.update {
@@ -1050,6 +1156,9 @@ class ExamViewModel @JvmOverloads constructor(
                 }
                 is ApiResult.AlreadySubmitted -> {
                     loadExamSession(current.student, current.packageInfo)
+                }
+                is ApiResult.Unauthorized -> {
+                    handleSessionTerminated(res.message)
                 }
                 else -> {
                     if (isAutoTimeout) {
@@ -1134,6 +1243,7 @@ class ExamViewModel @JvmOverloads constructor(
                                 )
                             }
                             startServerSyncedTimer(session.remainingSeconds)
+                            startSessionStatusPolling()
                             _kioskCommands.tryEmit(KioskCommand.ClearClipboard)
                             emitStartLockTask()
                         }
@@ -1182,6 +1292,9 @@ class ExamViewModel @JvmOverloads constructor(
                         )
                     }
                 }
+                is ApiResult.Unauthorized -> {
+                    handleSessionTerminated(res.message)
+                }
                 else -> {
                     updateLocked {
                         copy(
@@ -1194,10 +1307,41 @@ class ExamViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun handleSessionTerminated(reasonMessage: String) {
+        val currentStage = _uiState.value.stage
+        if (currentStage !is ExamStage.InProgress && currentStage !is ExamStage.Locked) return
+
+        timerJob?.cancel()
+        sessionSyncJob?.cancel()
+        pendingAnswerQueue.clear()
+        pendingViolationQueue.clear()
+        wasLockTaskObservedActive = false
+        wasExternalDisplayObserved = false
+        wasDebuggerObserved = false
+        wasRootOrHookObserved = false
+        repository.setSessionToken(null)
+        lastSubmittedVerifyRequest = null
+
+        val notice = if (reasonMessage.isNotBlank() &&
+            reasonMessage != "Sesi tidak valid atau telah kedaluwarsa." &&
+            reasonMessage != "Akses ditolak oleh server ujian."
+        ) {
+            "Sesi ujian dihentikan: $reasonMessage Silakan login ulang."
+        } else {
+            "Sesi ujian diputus oleh pengawas (Ganti HP / sesi kedaluwarsa). Silakan login ulang."
+        }
+
+        _kioskCommands.tryEmit(KioskCommand.ClearClipboard)
+        _kioskCommands.tryEmit(KioskCommand.StopLockTask)
+        _kioskCommands.tryEmit(KioskCommand.ShowNotice(notice))
+        _uiState.update { it.copy(stage = ExamStage.Entry(sessionNotice = notice)) }
+    }
+
     // --- Result Screen Actions ---
 
     fun exitExamMode() {
         timerJob?.cancel()
+        sessionSyncJob?.cancel()
         pendingAnswerQueue.clear()
         pendingViolationQueue.clear()
         wasLockTaskObservedActive = false
@@ -1248,6 +1392,7 @@ class ExamViewModel @JvmOverloads constructor(
 
     override fun onCleared() {
         timerJob?.cancel()
+        sessionSyncJob?.cancel()
         updateDownloadJob?.cancel()
         super.onCleared()
     }

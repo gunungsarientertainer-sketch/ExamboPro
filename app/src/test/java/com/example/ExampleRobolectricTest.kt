@@ -14,27 +14,51 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.model.AnswerRequest
+import com.example.data.model.AnswerResponse
+import com.example.data.model.DecodeQrRequest
 import com.example.data.model.ExamOption
 import com.example.data.model.ExamQuestion
 import com.example.data.model.ExamResult
+import com.example.data.model.ExamSessionResponse
 import com.example.data.model.PackagePreview
+import com.example.data.model.ResolveResponse
+import com.example.data.model.ResolveTokenRequest
 import com.example.data.model.StudentInfo
+import com.example.data.model.SubmitResponse
+import com.example.data.model.VerifyRequest
+import com.example.data.model.VerifyResponse
+import com.example.data.model.ViolationRequest
+import com.example.data.model.ViolationResponse
 import com.example.data.remote.AvailableUpdate
+import com.example.data.remote.ExamFlowApiService
+import com.example.data.remote.SessionTokenHolder
+import com.example.data.repository.ExamRepository
 import com.example.security.DeviceSecurityReport
 import com.example.ui.ExamStage
+import com.example.ui.ExamViewModel
+import com.example.ui.KioskCommand
 import com.example.ui.UpdateDownloadState
 import com.example.ui.components.RichContentParser
 import com.example.ui.screens.EntryScreen
 import com.example.ui.screens.ExamScreen
 import com.example.ui.screens.ResultScreen
 import com.example.ui.theme.ExambroProTheme
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
+import retrofit2.Response
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -339,5 +363,225 @@ class ExampleRobolectricTest {
 
     downloadState = UpdateDownloadState.Failed("Koneksi terputus.")
     composeTestRule.onNodeWithTag("retry_update_button").assertIsDisplayed()
+  }
+
+  @Test
+  fun `entry screen shows and dismisses session terminated banner`() {
+    var dismissed = false
+    composeTestRule.setContent {
+      ExambroProTheme {
+        EntryScreen(
+          state = ExamStage.Entry(
+            sessionNotice = "Sesi ujian diputus oleh pengawas (Ganti HP / sesi kedaluwarsa). Silakan login ulang."
+          ),
+          isConnected = true,
+          securityReport = null,
+          availableUpdate = null,
+          showUpdateDialog = false,
+          updateDownloadState = UpdateDownloadState.Idle,
+          onOpenUpdateDialog = {},
+          onDismissUpdateDialog = {},
+          onStartUpdate = {},
+          onCancelUpdateDownload = {},
+          onInstallUpdate = {},
+          onEntryModeSelected = {},
+          onTokenChanged = {},
+          onResolveToken = {},
+          onQrScanned = {},
+          onResumeScanner = {},
+          onPauseScanner = {},
+          onClearPackage = {},
+          onNisChanged = {},
+          onPinChanged = {},
+          onVerifyAndStart = {},
+          onDismissSessionNotice = { dismissed = true }
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithTag("session_terminated_banner").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dismiss_session_notice_button").performScrollTo().performClick()
+    assertTrue(dismissed)
+  }
+
+  @Test
+  fun `viewModel returns immediately to entry screen when session polling detects 401 device reset`() {
+    val api = FakeExamApiService()
+    val tokenHolder = SessionTokenHolder()
+    val repository = ExamRepository(apiService = api, tokenHolder = tokenHolder)
+    val viewModel = ExamViewModel(
+      repository = repository,
+      enforceStrictHardwareChecks = false,
+      sessionSyncIntervalMs = 100L
+    )
+
+    val emittedCommands = mutableListOf<KioskCommand>()
+    composeTestRule.setContent {
+      androidx.compose.runtime.LaunchedEffect(viewModel) {
+        viewModel.kioskCommands.collect { emittedCommands.add(it) }
+      }
+    }
+
+    viewModel.onTokenChanged("ABC123")
+    viewModel.resolveManualToken()
+    composeTestRule.waitUntil(3_000L) {
+      (viewModel.uiState.value.stage as? ExamStage.Entry)?.resolvedPackage != null
+    }
+
+    viewModel.onNisChanged("20260801")
+    viewModel.onPinChanged("123456")
+    viewModel.verifyAndStartExam()
+
+    composeTestRule.waitUntil(3_000L) {
+      viewModel.uiState.value.stage is ExamStage.InProgress
+    }
+    assertEquals("tok_active_1", repository.getSessionToken())
+
+    // Simulate supervisor clicking "Ganti HP -> Ya" in Web Guru
+    api.sessionRevoked = true
+
+    ShadowLooper.idleMainLooper(250L, TimeUnit.MILLISECONDS)
+    composeTestRule.waitUntil(3_000L) {
+      ShadowLooper.idleMainLooper(50L, TimeUnit.MILLISECONDS)
+      viewModel.uiState.value.stage is ExamStage.Entry
+    }
+
+    val entryStage = viewModel.uiState.value.stage as ExamStage.Entry
+    assertTrue(!entryStage.sessionNotice.isNullOrBlank())
+    assertNull(repository.getSessionToken())
+    assertTrue(emittedCommands.any { it is KioskCommand.StopLockTask })
+    assertTrue(emittedCommands.any { it is KioskCommand.ShowNotice })
+  }
+
+  @Test
+  fun `viewModel returns to entry screen when submitExam receives 401 unauthorized`() {
+    val api = FakeExamApiService()
+    val tokenHolder = SessionTokenHolder()
+    val repository = ExamRepository(apiService = api, tokenHolder = tokenHolder)
+    val viewModel = ExamViewModel(
+      repository = repository,
+      enforceStrictHardwareChecks = false,
+      sessionSyncIntervalMs = 60_000L
+    )
+
+    viewModel.onTokenChanged("ABC123")
+    viewModel.resolveManualToken()
+    composeTestRule.waitUntil(3_000L) {
+      (viewModel.uiState.value.stage as? ExamStage.Entry)?.resolvedPackage != null
+    }
+
+    viewModel.onNisChanged("20260801")
+    viewModel.onPinChanged("123456")
+    viewModel.verifyAndStartExam()
+
+    composeTestRule.waitUntil(3_000L) {
+      viewModel.uiState.value.stage is ExamStage.InProgress
+    }
+
+    // Supervisor revoked session right before student tapped Submit
+    api.sessionRevoked = true
+    viewModel.submitExam(isAutoTimeout = false)
+
+    composeTestRule.waitUntil(3_000L) {
+      viewModel.uiState.value.stage is ExamStage.Entry
+    }
+
+    val entryStage = viewModel.uiState.value.stage as ExamStage.Entry
+    assertTrue(!entryStage.sessionNotice.isNullOrBlank())
+    assertNull(repository.getSessionToken())
+  }
+
+  private class FakeExamApiService : ExamFlowApiService {
+    @Volatile
+    var sessionRevoked: Boolean = false
+
+    private val pkg = PackagePreview(
+      id = 1,
+      title = "UAS Matematika",
+      subjectName = "Matematika",
+      className = "8A",
+      durationMinutes = 60,
+      isActive = true,
+      questionCount = 1
+    )
+    private val student = StudentInfo(
+      id = 1,
+      nis = "20260801",
+      name = "Budi Santoso",
+      className = "8A"
+    )
+    private val sampleQuestions = listOf(
+      ExamQuestion(
+        id = 10,
+        displayNumber = 1,
+        questionText = "2 + 2 = ?",
+        options = listOf(ExamOption(originalKey = "A", displayLabel = "A", text = "4"))
+      )
+    )
+
+    override suspend fun resolveToken(request: ResolveTokenRequest): Response<ResolveResponse> {
+      return Response.success(ResolveResponse(packageInfo = pkg))
+    }
+
+    override suspend fun decodeQr(request: DecodeQrRequest): Response<ResolveResponse> {
+      return Response.success(ResolveResponse(packageInfo = pkg))
+    }
+
+    override suspend fun verifyParticipant(request: VerifyRequest): Response<VerifyResponse> {
+      return Response.success(
+        VerifyResponse(
+          sessionToken = "tok_active_1",
+          resumed = false,
+          status = "IN_PROGRESS",
+          remainingSeconds = 1800,
+          student = student,
+          packageInfo = pkg
+        )
+      )
+    }
+
+    override suspend fun getExamSession(): Response<ExamSessionResponse> {
+      if (sessionRevoked) return unauthorizedResponse()
+      return Response.success(
+        ExamSessionResponse(
+          status = "IN_PROGRESS",
+          remainingSeconds = 1800,
+          student = student,
+          packageInfo = pkg,
+          questions = sampleQuestions
+        )
+      )
+    }
+
+    override suspend fun submitAnswer(request: AnswerRequest): Response<AnswerResponse> {
+      if (sessionRevoked) return unauthorizedResponse()
+      return Response.success(
+        AnswerResponse(
+          saved = true,
+          questionId = request.questionId,
+          selectedOption = request.selectedOption,
+          answeredCount = 1,
+          remainingSeconds = 1795
+        )
+      )
+    }
+
+    override suspend fun reportViolation(request: ViolationRequest): Response<ViolationResponse> {
+      if (sessionRevoked) return unauthorizedResponse()
+      return Response.success(ViolationResponse(status = "IN_PROGRESS"))
+    }
+
+    override suspend fun submitExam(body: Map<String, String>): Response<SubmitResponse> {
+      if (sessionRevoked) return unauthorizedResponse()
+      return Response.success(
+        SubmitResponse(status = "SUBMITTED", score = 100.0, correctCount = 1, totalQuestions = 1)
+      )
+    }
+
+    private fun <T> unauthorizedResponse(): Response<T> {
+      val jsonBody = """{"error":"Sesi perangkat telah diputus pengawas"}"""
+        .toResponseBody("application/json".toMediaType())
+      return Response.error(401, jsonBody)
+    }
   }
 }

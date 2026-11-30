@@ -196,7 +196,8 @@ class MainActivity : ComponentActivity() {
                                 onClearPackage = viewModel::clearResolvedPackage,
                                 onNisChanged = viewModel::onNisChanged,
                                 onPinChanged = viewModel::onPinChanged,
-                                onVerifyAndStart = viewModel::verifyAndStartExam
+                                onVerifyAndStart = viewModel::verifyAndStartExam,
+                                onDismissSessionNotice = viewModel::dismissSessionNotice
                             )
                         }
                         is ExamStage.InProgress -> {
