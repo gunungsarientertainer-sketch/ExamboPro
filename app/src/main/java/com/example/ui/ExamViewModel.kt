@@ -49,7 +49,8 @@ sealed interface UpdateDownloadState {
     data class Downloading(
         val progress: Float?,
         val downloadedBytes: Long,
-        val totalBytes: Long
+        val totalBytes: Long,
+        val bytesPerSecond: Long = 0L
     ) : UpdateDownloadState
 
     data class ReadyToInstall(
@@ -229,7 +230,7 @@ class ExamViewModel @JvmOverloads constructor(
                     targetDir = updatesDir,
                     versionName = update.versionName,
                     expectedSizeBytes = update.expectedSizeBytes,
-                    onProgress = { downloaded, total ->
+                    onProgress = { downloaded, total, speedBps ->
                         val fraction = if (total > 0L) {
                             (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
                         } else {
@@ -240,7 +241,8 @@ class ExamViewModel @JvmOverloads constructor(
                                 updateDownloadState = UpdateDownloadState.Downloading(
                                     progress = fraction,
                                     downloadedBytes = downloaded,
-                                    totalBytes = total
+                                    totalBytes = total,
+                                    bytesPerSecond = speedBps
                                 )
                             )
                         }

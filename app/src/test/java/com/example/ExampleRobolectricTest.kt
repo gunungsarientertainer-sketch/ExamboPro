@@ -30,6 +30,7 @@ import com.example.data.model.VerifyRequest
 import com.example.data.model.VerifyResponse
 import com.example.data.model.ViolationRequest
 import com.example.data.model.ViolationResponse
+import com.example.data.remote.AppUpdateChecker
 import com.example.data.remote.AvailableUpdate
 import com.example.data.remote.ExamFlowApiService
 import com.example.data.remote.SessionTokenHolder
@@ -44,10 +45,11 @@ import com.example.ui.screens.EntryScreen
 import com.example.ui.screens.ExamScreen
 import com.example.ui.screens.ResultScreen
 import com.example.ui.theme.ExambroProTheme
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.launch
+import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -58,7 +60,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import retrofit2.Response
+import java.io.File
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -349,9 +356,18 @@ class ExampleRobolectricTest {
     composeTestRule.onNodeWithTag("cancel_update_download_button").assertIsDisplayed()
 
     downloadState = UpdateDownloadState.Downloading(
+      progress = 0.5f,
+      downloadedBytes = 5_242_880L,
+      totalBytes = 10_485_760L,
+      bytesPerSecond = 2_621_440L
+    )
+    composeTestRule.onNodeWithText("2.5 MB/s", substring = true).assertIsDisplayed()
+
+    downloadState = UpdateDownloadState.Downloading(
       progress = null,
       downloadedBytes = 2_097_152L,
-      totalBytes = 0L
+      totalBytes = 0L,
+      bytesPerSecond = 512_000L
     )
     composeTestRule.onNodeWithTag("update_download_progress").assertIsDisplayed()
 
@@ -582,6 +598,99 @@ class ExampleRobolectricTest {
       val jsonBody = """{"error":"Sesi perangkat telah diputus pengawas"}"""
         .toResponseBody("application/json".toMediaType())
       return Response.error(401, jsonBody)
+    }
+  }
+
+  @Test
+  fun `appUpdateChecker downloads large apk using parallel range requests accurately`() {
+    val totalSize = 2_500_000
+    val payload = ByteArray(totalSize) { index ->
+      when (index) {
+        0 -> 0x50.toByte() // 'P'
+        1 -> 0x4B.toByte() // 'K'
+        else -> (index * 31).toByte()
+      }
+    }
+    val rangeRequests = AtomicInteger(0)
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    server.executor = Executors.newFixedThreadPool(6)
+    server.createContext("/app.apk") { exchange ->
+      val rangeHeader = exchange.requestHeaders.getFirst("Range")
+      if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+        rangeRequests.incrementAndGet()
+        val parts = rangeHeader.removePrefix("bytes=").split("-")
+        val start = parts[0].toInt()
+        val end = parts.getOrNull(1)?.toIntOrNull()?.coerceAtMost(totalSize - 1) ?: (totalSize - 1)
+        val len = (end - start) + 1
+        exchange.responseHeaders.add("Accept-Ranges", "bytes")
+        exchange.responseHeaders.add("Content-Range", "bytes $start-$end/$totalSize")
+        exchange.sendResponseHeaders(206, len.toLong())
+        exchange.responseBody.use { out ->
+          out.write(payload, start, len)
+        }
+      } else {
+        exchange.sendResponseHeaders(200, totalSize.toLong())
+        exchange.responseBody.use { out ->
+          out.write(payload)
+        }
+      }
+    }
+    server.start()
+
+    val tempDir: File = Files.createTempDirectory("exambro_apk_parallel").toFile()
+    try {
+      val downloadedFile = runBlocking {
+        AppUpdateChecker.downloadApk(
+          downloadUrl = "http://127.0.0.1:${server.address.port}/app.apk",
+          targetDir = tempDir,
+          versionName = "1.2.5",
+          expectedSizeBytes = totalSize.toLong()
+        ) { _, _, _ -> }
+      }
+      assertTrue("Expected probe + 4 parallel chunk requests", rangeRequests.get() >= 5)
+      assertArrayEquals(payload, downloadedFile.readBytes())
+    } finally {
+      server.stop(0)
+      tempDir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun `appUpdateChecker falls back to single stream when server ignores range header`() {
+    val payload = ByteArray(512 * 1024) { index ->
+      when (index) {
+        0 -> 0x50.toByte()
+        1 -> 0x4B.toByte()
+        else -> (index * 17).toByte()
+      }
+    }
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    server.createContext("/app.apk") { exchange ->
+      exchange.sendResponseHeaders(200, payload.size.toLong())
+      exchange.responseBody.use { out ->
+        out.write(payload)
+      }
+    }
+    server.start()
+
+    val tempDir: File = Files.createTempDirectory("exambro_apk_single").toFile()
+    try {
+      var latestDownloaded = 0L
+      val downloadedFile = runBlocking {
+        AppUpdateChecker.downloadApk(
+          downloadUrl = "http://127.0.0.1:${server.address.port}/app.apk",
+          targetDir = tempDir,
+          versionName = "1.2.6",
+          expectedSizeBytes = payload.size.toLong()
+        ) { downloaded, _, _ ->
+          latestDownloaded = downloaded
+        }
+      }
+      assertEquals(payload.size.toLong(), latestDownloaded)
+      assertArrayEquals(payload, downloadedFile.readBytes())
+    } finally {
+      server.stop(0)
+      tempDir.deleteRecursively()
     }
   }
 }

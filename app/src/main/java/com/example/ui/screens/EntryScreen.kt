@@ -811,13 +811,15 @@ fun EntryScreen(
                                 }
                                 val downloadedMb = updateDownloadState.downloadedBytes / (1024f * 1024f)
                                 val downloadedText = "%.1f".format(downloadedMb)
+                                val speedText = formatDownloadSpeed(updateDownloadState.bytesPerSecond)
+                                val speedSuffix = if (speedText.isNotEmpty()) " · $speedText" else ""
                                 val progressText = if (updateDownloadState.totalBytes > 0L && updateDownloadState.progress != null) {
                                     val totalMb = updateDownloadState.totalBytes / (1024f * 1024f)
                                     val totalText = "%.1f".format(totalMb)
                                     val pct = (updateDownloadState.progress * 100).toInt().coerceIn(0, 100)
-                                    "Mengunduh pembaruan... $pct% ($downloadedText / $totalText MB)"
+                                    "Mengunduh pembaruan... $pct% ($downloadedText / $totalText MB$speedSuffix)"
                                 } else {
-                                    "Mengunduh pembaruan... $downloadedText MB"
+                                    "Mengunduh pembaruan... $downloadedText MB$speedSuffix"
                                 }
                                 Text(
                                     text = progressText,
@@ -1194,5 +1196,17 @@ private fun ExamRuleItem(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
+}
+
+private fun formatDownloadSpeed(bytesPerSecond: Long): String {
+    if (bytesPerSecond <= 0L) return ""
+    return when {
+        bytesPerSecond >= 1024L * 1024L -> {
+            val mbPerSec = bytesPerSecond / (1024f * 1024f)
+            "${"%.1f".format(mbPerSec)} MB/s"
+        }
+        bytesPerSecond >= 1024L -> "${bytesPerSecond / 1024L} KB/s"
+        else -> "$bytesPerSecond B/s"
     }
 }
