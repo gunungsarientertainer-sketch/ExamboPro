@@ -33,6 +33,7 @@ import com.example.data.remote.ExamFlowApiService
 import com.example.data.remote.SessionTokenHolder
 import com.example.data.repository.ExamRepository
 import com.example.security.DeviceSecurityReport
+import com.example.ui.EntryMode
 import com.example.ui.ExamStage
 import com.example.ui.ExamViewModel
 import com.example.ui.KioskCommand
@@ -44,6 +45,7 @@ import com.example.ui.theme.ExambroProTheme
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -560,5 +562,61 @@ class ExampleRobolectricTest {
     assertTrue(AppUpdateChecker.compareVersions("v2.0.0", "1.9.9") > 0)
     assertEquals(0, AppUpdateChecker.compareVersions("v1.4.2", "1.4.2"))
     assertTrue(AppUpdateChecker.compareVersions("1.4.1", "1.4.2") < 0)
+  }
+
+  @Test
+  fun `qr scanner defaults to camera off and requires explicit activation`() {
+    val api = FakeExamApiService()
+    val viewModel = ExamViewModel(
+      repository = ExamRepository(apiService = api, tokenHolder = SessionTokenHolder()),
+      enforceStrictHardwareChecks = false
+    )
+
+    val initialEntry = viewModel.uiState.value.stage as ExamStage.Entry
+    assertEquals(EntryMode.QR_SCAN, initialEntry.entryMode)
+    assertTrue(initialEntry.isScannerPaused)
+
+    viewModel.setEntryMode(EntryMode.MANUAL_TOKEN)
+    viewModel.setEntryMode(EntryMode.QR_SCAN)
+    assertTrue((viewModel.uiState.value.stage as ExamStage.Entry).isScannerPaused)
+
+    viewModel.resumeQrScanner()
+    assertFalse((viewModel.uiState.value.stage as ExamStage.Entry).isScannerPaused)
+
+    viewModel.clearResolvedPackage()
+    assertTrue((viewModel.uiState.value.stage as ExamStage.Entry).isScannerPaused)
+  }
+
+  @Test
+  fun `entry screen shows camera off card by default on qr scan tab`() {
+    var turnOnClicked = false
+    composeTestRule.setContent {
+      ExambroProTheme {
+        EntryScreen(
+          state = ExamStage.Entry(),
+          isConnected = true,
+          securityReport = null,
+          availableUpdate = null,
+          showUpdateDialog = false,
+          onOpenUpdateDialog = {},
+          onDismissUpdateDialog = {},
+          onStartUpdate = {},
+          onEntryModeSelected = {},
+          onTokenChanged = {},
+          onResolveToken = {},
+          onQrScanned = {},
+          onResumeScanner = { turnOnClicked = true },
+          onPauseScanner = {},
+          onClearPackage = {},
+          onNisChanged = {},
+          onPinChanged = {},
+          onVerifyAndStart = {}
+        )
+      }
+    }
+
+    composeTestRule.onNodeWithText("Kamera Nonaktif").performScrollTo().assertIsDisplayed()
+    composeTestRule.onNodeWithTag("turn_on_camera_button").performScrollTo().performClick()
+    assertTrue(turnOnClicked)
   }
 }

@@ -92,6 +92,9 @@ fun QrScannerView(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasCameraPermission = granted
+        if (granted) {
+            onTurnOnCamera()
+        }
     }
 
     Surface(
@@ -106,7 +109,77 @@ fun QrScannerView(
             ),
         color = Color(0xFF0F172A)
     ) {
-        if (!hasCameraPermission) {
+        if (!isCameraOn) {
+            // Camera hardware is completely unbound when OFF
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (hasResolvedPackage) Color(0xFF065F46) else Color(0xFF1E293B)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (hasResolvedPackage) Icons.Filled.CheckCircle else Icons.Filled.VideocamOff,
+                        contentDescription = null,
+                        tint = if (hasResolvedPackage) Color(0xFF6EE7B7) else Color(0xFF94A3B8),
+                        modifier = Modifier.size(26.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = if (hasResolvedPackage) "QR Berhasil Dipindai · Kamera Off" else "Kamera Nonaktif",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (hasResolvedPackage) {
+                        "Kamera dimatikan otomatis. Aktifkan kembali jika ingin memindai QR lain."
+                    } else {
+                        "Tekan tombol di bawah untuk menyalakan kamera dan memindai QR."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFCBD5E1),
+                    textAlign = TextAlign.Center
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Button(
+                    onClick = {
+                        if (hasCameraPermission) {
+                            onTurnOnCamera()
+                        } else {
+                            onTurnOnCamera()
+                            permissionLauncher.launch(Manifest.permission.CAMERA)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF2563EB),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("turn_on_camera_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Videocam,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (hasResolvedPackage) "Aktifkan Kamera / Scan Ulang" else "Aktifkan Kamera")
+                }
+            }
+        } else if (!hasCameraPermission) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -155,69 +228,6 @@ fun QrScannerView(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Izinkan Kamera")
-                }
-            }
-        } else if (!isCameraOn) {
-            // Camera hardware is completely unbound when OFF
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(52.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (hasResolvedPackage) Color(0xFF065F46) else Color(0xFF1E293B)
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = if (hasResolvedPackage) Icons.Filled.CheckCircle else Icons.Filled.VideocamOff,
-                        contentDescription = null,
-                        tint = if (hasResolvedPackage) Color(0xFF6EE7B7) else Color(0xFF94A3B8),
-                        modifier = Modifier.size(26.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = if (hasResolvedPackage) "QR Berhasil Dipindai · Kamera Off" else "Kamera Nonaktif",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = if (hasResolvedPackage) {
-                        "Kamera dimatikan otomatis. Aktifkan kembali jika ingin memindai QR lain."
-                    } else {
-                        "Tekan tombol di bawah untuk menyalakan kamera dan memindai QR."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFCBD5E1),
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Button(
-                    onClick = onTurnOnCamera,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF2563EB),
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("turn_on_camera_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Videocam,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (hasResolvedPackage) "Aktifkan Kamera / Scan Ulang" else "Aktifkan Kamera")
                 }
             }
         } else {

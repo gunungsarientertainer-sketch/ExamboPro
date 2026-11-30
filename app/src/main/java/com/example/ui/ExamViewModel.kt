@@ -64,7 +64,7 @@ sealed interface ExamStage {
         val resolveError: String? = null,
         val isVerifying: Boolean = false,
         val verifyError: String? = null,
-        val isScannerPaused: Boolean = false,
+        val isScannerPaused: Boolean = true,
         val sessionNotice: String? = null
     ) : ExamStage
 
@@ -258,13 +258,12 @@ class ExamViewModel @JvmOverloads constructor(
 
     fun setEntryMode(mode: EntryMode) {
         updateEntry {
-            val shouldPause = mode != EntryMode.QR_SCAN || resolvedPackage != null
             copy(
                 entryMode = mode,
                 resolveError = null,
                 verifyError = null,
                 sessionNotice = null,
-                isScannerPaused = shouldPause
+                isScannerPaused = true
             )
         }
     }
@@ -401,7 +400,7 @@ class ExamViewModel @JvmOverloads constructor(
                 lastResolvedToken = null,
                 resolveError = null,
                 verifyError = null,
-                isScannerPaused = entryMode != EntryMode.QR_SCAN
+                isScannerPaused = true
             )
         }
     }
