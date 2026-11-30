@@ -16,7 +16,6 @@ import com.example.data.repository.ApiResult
 import com.example.data.repository.ExamRepository
 import com.example.data.repository.QrParseResult
 import com.example.security.DeviceSecurityReport
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -29,7 +28,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.io.File
 
 enum class EntryMode {
     QR_SCAN,
@@ -44,30 +42,11 @@ enum class SaveSyncStatus {
     ERROR
 }
 
-sealed interface UpdateDownloadState {
-    data object Idle : UpdateDownloadState
-    data class Downloading(
-        val progress: Float?,
-        val downloadedBytes: Long,
-        val totalBytes: Long,
-        val bytesPerSecond: Long = 0L
-    ) : UpdateDownloadState
-
-    data class ReadyToInstall(
-        val apkFilePath: String,
-        val needsInstallPermission: Boolean
-    ) : UpdateDownloadState
-
-    data class Failed(val message: String) : UpdateDownloadState
-}
-
 sealed interface KioskCommand {
     data object StartLockTask : KioskCommand
     data object StopLockTask : KioskCommand
     data object ClearClipboard : KioskCommand
     data object OpenSecuritySettings : KioskCommand
-    data class InstallApk(val apkFilePath: String) : KioskCommand
-    data object OpenUnknownSourcesSettings : KioskCommand
     data class OpenBrowserUrl(val url: String) : KioskCommand
     data class ShowNotice(val message: String) : KioskCommand
 }
@@ -139,8 +118,7 @@ data class ExamUiState(
     val isConnected: Boolean = true,
     val securityReport: DeviceSecurityReport? = null,
     val availableUpdate: AvailableUpdate? = null,
-    val showUpdateDialog: Boolean = false,
-    val updateDownloadState: UpdateDownloadState = UpdateDownloadState.Idle
+    val showUpdateDialog: Boolean = false
 )
 
 class ExamViewModel @JvmOverloads constructor(
@@ -157,7 +135,6 @@ class ExamViewModel @JvmOverloads constructor(
 
     private var timerJob: Job? = null
     private var sessionSyncJob: Job? = null
-    private var updateDownloadJob: Job? = null
     private var lastSubmittedVerifyRequest: VerifyRequest? = null
 
     private val answerFlushMutex = Mutex()
@@ -192,134 +169,19 @@ class ExamViewModel @JvmOverloads constructor(
     }
 
     fun dismissUpdateDialog() {
-        if (_uiState.value.updateDownloadState !is UpdateDownloadState.Downloading) {
-            _uiState.update { it.copy(showUpdateDialog = false) }
-        }
+        _uiState.update { it.copy(showUpdateDialog = false) }
     }
 
-    fun startInAppUpdate(cacheDir: File, canRequestPackageInstalls: Boolean) {
+    fun startBrowserUpdate() {
         val update = _uiState.value.availableUpdate ?: return
-        if (!update.isDirectApk) {
-            _uiState.update { it.copy(showUpdateDialog = false) }
-            _kioskCommands.tryEmit(KioskCommand.OpenBrowserUrl(update.downloadUrl))
-            return
-        }
-
-        val currentDownload = _uiState.value.updateDownloadState
-        if (currentDownload is UpdateDownloadState.Downloading) return
-        if (currentDownload is UpdateDownloadState.ReadyToInstall && File(currentDownload.apkFilePath).exists()) {
-            installDownloadedUpdate(canRequestPackageInstalls)
-            return
-        }
-
-        updateDownloadJob?.cancel()
-        updateDownloadJob = viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    updateDownloadState = UpdateDownloadState.Downloading(
-                        progress = if (update.expectedSizeBytes > 0L) 0f else null,
-                        downloadedBytes = 0L,
-                        totalBytes = update.expectedSizeBytes
-                    )
-                )
-            }
-            try {
-                val updatesDir = File(cacheDir, "updates")
-                val apkFile = AppUpdateChecker.downloadApk(
-                    downloadUrl = update.downloadUrl,
-                    targetDir = updatesDir,
-                    versionName = update.versionName,
-                    expectedSizeBytes = update.expectedSizeBytes,
-                    onProgress = { downloaded, total, speedBps ->
-                        val fraction = if (total > 0L) {
-                            (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                        } else {
-                            null
-                        }
-                        _uiState.update {
-                            it.copy(
-                                updateDownloadState = UpdateDownloadState.Downloading(
-                                    progress = fraction,
-                                    downloadedBytes = downloaded,
-                                    totalBytes = total,
-                                    bytesPerSecond = speedBps
-                                )
-                            )
-                        }
-                    }
-                )
-
-                val needsPermission = !canRequestPackageInstalls
-                _uiState.update {
-                    it.copy(
-                        updateDownloadState = UpdateDownloadState.ReadyToInstall(
-                            apkFilePath = apkFile.absolutePath,
-                            needsInstallPermission = needsPermission
-                        )
-                    )
-                }
-                if (!needsPermission) {
-                    _kioskCommands.tryEmit(KioskCommand.InstallApk(apkFile.absolutePath))
-                }
-            } catch (e: CancellationException) {
-                _uiState.update { it.copy(updateDownloadState = UpdateDownloadState.Idle) }
-                throw e
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        updateDownloadState = UpdateDownloadState.Failed(
-                            e.localizedMessage ?: "Gagal mengunduh file pembaruan."
-                        )
-                    )
-                }
-            }
-        }
+        _uiState.update { it.copy(showUpdateDialog = false) }
+        _kioskCommands.tryEmit(KioskCommand.OpenBrowserUrl(update.downloadUrl))
     }
 
-    fun cancelUpdateDownload() {
-        updateDownloadJob?.cancel()
-        updateDownloadJob = null
-        _uiState.update {
-            it.copy(
-                updateDownloadState = UpdateDownloadState.Idle,
-                showUpdateDialog = false
-            )
-        }
-    }
-
-    fun installDownloadedUpdate(canRequestPackageInstalls: Boolean) {
-        val ready = _uiState.value.updateDownloadState as? UpdateDownloadState.ReadyToInstall ?: return
-        if (!File(ready.apkFilePath).exists()) {
-            _uiState.update {
-                it.copy(
-                    updateDownloadState = UpdateDownloadState.Failed("Berkas APK sudah terhapus, silakan unduh ulang.")
-                )
-            }
-            return
-        }
-        if (canRequestPackageInstalls) {
-            _uiState.update {
-                it.copy(updateDownloadState = ready.copy(needsInstallPermission = false))
-            }
-            _kioskCommands.tryEmit(KioskCommand.InstallApk(ready.apkFilePath))
-        } else {
-            _uiState.update {
-                it.copy(updateDownloadState = ready.copy(needsInstallPermission = true))
-            }
-            _kioskCommands.tryEmit(KioskCommand.OpenUnknownSourcesSettings)
-        }
-    }
-
-    fun syncInstallPermissionOnResume(canRequestPackageInstalls: Boolean) {
-        val state = _uiState.value
-        if (state.stage !is ExamStage.Entry) return
-        val ready = state.updateDownloadState as? UpdateDownloadState.ReadyToInstall ?: return
-        if (ready.needsInstallPermission && canRequestPackageInstalls && File(ready.apkFilePath).exists()) {
-            _uiState.update {
-                it.copy(updateDownloadState = ready.copy(needsInstallPermission = false))
-            }
-            _kioskCommands.tryEmit(KioskCommand.InstallApk(ready.apkFilePath))
-        }
+    fun notifyBrowserUnavailable() {
+        _kioskCommands.tryEmit(
+            KioskCommand.ShowNotice("Tidak ditemukan aplikasi browser untuk membuka tautan pembaruan.")
+        )
     }
 
     fun updateConnectivity(connected: Boolean) {
@@ -1395,7 +1257,6 @@ class ExamViewModel @JvmOverloads constructor(
     override fun onCleared() {
         timerJob?.cancel()
         sessionSyncJob?.cancel()
-        updateDownloadJob?.cancel()
         super.onCleared()
     }
 }

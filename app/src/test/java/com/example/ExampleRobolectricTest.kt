@@ -2,9 +2,6 @@ package com.example
 
 import android.app.ActivityManager
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -39,17 +36,13 @@ import com.example.security.DeviceSecurityReport
 import com.example.ui.ExamStage
 import com.example.ui.ExamViewModel
 import com.example.ui.KioskCommand
-import com.example.ui.UpdateDownloadState
 import com.example.ui.components.RichContentParser
 import com.example.ui.screens.EntryScreen
 import com.example.ui.screens.ExamScreen
 import com.example.ui.screens.ResultScreen
 import com.example.ui.theme.ExambroProTheme
-import com.sun.net.httpserver.HttpServer
-import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -60,12 +53,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import retrofit2.Response
-import java.io.File
-import java.net.InetSocketAddress
-import java.nio.file.Files
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -100,12 +88,9 @@ class ExampleRobolectricTest {
           securityReport = null,
           availableUpdate = null,
           showUpdateDialog = false,
-          updateDownloadState = UpdateDownloadState.Idle,
           onOpenUpdateDialog = {},
           onDismissUpdateDialog = {},
           onStartUpdate = {},
-          onCancelUpdateDownload = {},
-          onInstallUpdate = {},
           onEntryModeSelected = {},
           onTokenChanged = {},
           onResolveToken = {},
@@ -307,8 +292,9 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `entry screen update dialog renders downloading ready and failed states without crash`() {
-    var downloadState: UpdateDownloadState by mutableStateOf(UpdateDownloadState.Idle)
+  fun `entry screen update dialog triggers browser download and dismiss actions`() {
+    var startUpdateClicked = false
+    var dismissClicked = false
     val update = AvailableUpdate(
       versionName = "1.2.0",
       releaseNotes = "Perbaikan kestabilan.",
@@ -325,18 +311,9 @@ class ExampleRobolectricTest {
           securityReport = null,
           availableUpdate = update,
           showUpdateDialog = true,
-          updateDownloadState = downloadState,
           onOpenUpdateDialog = {},
-          onDismissUpdateDialog = {},
-          onStartUpdate = {
-            downloadState = UpdateDownloadState.Downloading(
-              progress = 0f,
-              downloadedBytes = 0L,
-              totalBytes = 10_485_760L
-            )
-          },
-          onCancelUpdateDownload = {},
-          onInstallUpdate = {},
+          onDismissUpdateDialog = { dismissClicked = true },
+          onStartUpdate = { startUpdateClicked = true },
           onEntryModeSelected = {},
           onTokenChanged = {},
           onResolveToken = {},
@@ -351,34 +328,13 @@ class ExampleRobolectricTest {
       }
     }
 
+    composeTestRule.onNodeWithText("Pembaruan ExambroPro Tersedia").assertIsDisplayed()
+    composeTestRule.onNodeWithText("Unduh di Browser").assertIsDisplayed()
     composeTestRule.onNodeWithTag("download_update_button").performClick()
-    composeTestRule.onNodeWithTag("update_download_progress").assertIsDisplayed()
-    composeTestRule.onNodeWithTag("cancel_update_download_button").assertIsDisplayed()
+    assertTrue(startUpdateClicked)
 
-    downloadState = UpdateDownloadState.Downloading(
-      progress = 0.5f,
-      downloadedBytes = 5_242_880L,
-      totalBytes = 10_485_760L,
-      bytesPerSecond = 2_621_440L
-    )
-    composeTestRule.onNodeWithText("2.5 MB/s", substring = true).assertIsDisplayed()
-
-    downloadState = UpdateDownloadState.Downloading(
-      progress = null,
-      downloadedBytes = 2_097_152L,
-      totalBytes = 0L,
-      bytesPerSecond = 512_000L
-    )
-    composeTestRule.onNodeWithTag("update_download_progress").assertIsDisplayed()
-
-    downloadState = UpdateDownloadState.ReadyToInstall(
-      apkFilePath = "/tmp/ExambroPro-1.2.0.apk",
-      needsInstallPermission = true
-    )
-    composeTestRule.onNodeWithTag("install_update_button").assertIsDisplayed()
-
-    downloadState = UpdateDownloadState.Failed("Koneksi terputus.")
-    composeTestRule.onNodeWithTag("retry_update_button").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("dismiss_update_button").performClick()
+    assertTrue(dismissClicked)
   }
 
   @Test
@@ -394,12 +350,9 @@ class ExampleRobolectricTest {
           securityReport = null,
           availableUpdate = null,
           showUpdateDialog = false,
-          updateDownloadState = UpdateDownloadState.Idle,
           onOpenUpdateDialog = {},
           onDismissUpdateDialog = {},
           onStartUpdate = {},
-          onCancelUpdateDownload = {},
-          onInstallUpdate = {},
           onEntryModeSelected = {},
           onTokenChanged = {},
           onResolveToken = {},
@@ -602,95 +555,10 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `appUpdateChecker downloads large apk using parallel range requests accurately`() {
-    val totalSize = 2_500_000
-    val payload = ByteArray(totalSize) { index ->
-      when (index) {
-        0 -> 0x50.toByte() // 'P'
-        1 -> 0x4B.toByte() // 'K'
-        else -> (index * 31).toByte()
-      }
-    }
-    val rangeRequests = AtomicInteger(0)
-    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-    server.executor = Executors.newFixedThreadPool(6)
-    server.createContext("/app.apk") { exchange ->
-      val rangeHeader = exchange.requestHeaders.getFirst("Range")
-      if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
-        rangeRequests.incrementAndGet()
-        val parts = rangeHeader.removePrefix("bytes=").split("-")
-        val start = parts[0].toInt()
-        val end = parts.getOrNull(1)?.toIntOrNull()?.coerceAtMost(totalSize - 1) ?: (totalSize - 1)
-        val len = (end - start) + 1
-        exchange.responseHeaders.add("Accept-Ranges", "bytes")
-        exchange.responseHeaders.add("Content-Range", "bytes $start-$end/$totalSize")
-        exchange.sendResponseHeaders(206, len.toLong())
-        exchange.responseBody.use { out ->
-          out.write(payload, start, len)
-        }
-      } else {
-        exchange.sendResponseHeaders(200, totalSize.toLong())
-        exchange.responseBody.use { out ->
-          out.write(payload)
-        }
-      }
-    }
-    server.start()
-
-    val tempDir: File = Files.createTempDirectory("exambro_apk_parallel").toFile()
-    try {
-      val downloadedFile = runBlocking {
-        AppUpdateChecker.downloadApk(
-          downloadUrl = "http://127.0.0.1:${server.address.port}/app.apk",
-          targetDir = tempDir,
-          versionName = "1.2.5",
-          expectedSizeBytes = totalSize.toLong()
-        ) { _, _, _ -> }
-      }
-      assertTrue("Expected probe + 4 parallel chunk requests", rangeRequests.get() >= 5)
-      assertArrayEquals(payload, downloadedFile.readBytes())
-    } finally {
-      server.stop(0)
-      tempDir.deleteRecursively()
-    }
-  }
-
-  @Test
-  fun `appUpdateChecker falls back to single stream when server ignores range header`() {
-    val payload = ByteArray(512 * 1024) { index ->
-      when (index) {
-        0 -> 0x50.toByte()
-        1 -> 0x4B.toByte()
-        else -> (index * 17).toByte()
-      }
-    }
-    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-    server.createContext("/app.apk") { exchange ->
-      exchange.sendResponseHeaders(200, payload.size.toLong())
-      exchange.responseBody.use { out ->
-        out.write(payload)
-      }
-    }
-    server.start()
-
-    val tempDir: File = Files.createTempDirectory("exambro_apk_single").toFile()
-    try {
-      var latestDownloaded = 0L
-      val downloadedFile = runBlocking {
-        AppUpdateChecker.downloadApk(
-          downloadUrl = "http://127.0.0.1:${server.address.port}/app.apk",
-          targetDir = tempDir,
-          versionName = "1.2.6",
-          expectedSizeBytes = payload.size.toLong()
-        ) { downloaded, _, _ ->
-          latestDownloaded = downloaded
-        }
-      }
-      assertEquals(payload.size.toLong(), latestDownloaded)
-      assertArrayEquals(payload, downloadedFile.readBytes())
-    } finally {
-      server.stop(0)
-      tempDir.deleteRecursively()
-    }
+  fun `appUpdateChecker compareVersions orders semantic versions accurately`() {
+    assertTrue(AppUpdateChecker.compareVersions("1.2.0", "1.1.9") > 0)
+    assertTrue(AppUpdateChecker.compareVersions("v2.0.0", "1.9.9") > 0)
+    assertEquals(0, AppUpdateChecker.compareVersions("v1.4.2", "1.4.2"))
+    assertTrue(AppUpdateChecker.compareVersions("1.4.1", "1.4.2") < 0)
   }
 }

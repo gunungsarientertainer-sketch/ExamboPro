@@ -59,7 +59,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -97,7 +96,6 @@ import com.example.data.remote.AvailableUpdate
 import com.example.security.DeviceSecurityReport
 import com.example.ui.EntryMode
 import com.example.ui.ExamStage
-import com.example.ui.UpdateDownloadState
 import com.example.ui.components.QrScannerView
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.NavyHeaderBottom
@@ -111,12 +109,9 @@ fun EntryScreen(
     securityReport: DeviceSecurityReport?,
     availableUpdate: AvailableUpdate?,
     showUpdateDialog: Boolean,
-    updateDownloadState: UpdateDownloadState,
     onOpenUpdateDialog: () -> Unit,
     onDismissUpdateDialog: () -> Unit,
     onStartUpdate: () -> Unit,
-    onCancelUpdateDownload: () -> Unit,
-    onInstallUpdate: () -> Unit,
     onEntryModeSelected: (EntryMode) -> Unit,
     onTokenChanged: (String) -> Unit,
     onResolveToken: () -> Unit,
@@ -249,20 +244,6 @@ fun EntryScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (availableUpdate != null) {
-                val bannerSubtitle = when (updateDownloadState) {
-                    is UpdateDownloadState.Downloading -> {
-                        val pct = updateDownloadState.progress?.let { "${(it * 100).toInt()}%" } ?: "..."
-                        "Mengunduh pembaruan langsung ($pct)..."
-                    }
-                    is UpdateDownloadState.ReadyToInstall -> "Unduhan selesai. Ketuk untuk memasang pembaruan."
-                    else -> "Ketuk untuk memperbarui langsung di dalam aplikasi."
-                }
-                val bannerAction = when (updateDownloadState) {
-                    is UpdateDownloadState.Downloading -> "Proses"
-                    is UpdateDownloadState.ReadyToInstall -> "Pasang"
-                    else -> "Update"
-                }
-
                 Surface(
                     color = MaterialTheme.colorScheme.primaryContainer,
                     shape = RoundedCornerShape(14.dp),
@@ -289,13 +270,13 @@ fun EntryScreen(
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Text(
-                                text = bannerSubtitle,
+                                text = "Ketuk untuk mengunduh pembaruan lewat browser.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                             )
                         }
                         Text(
-                            text = bannerAction,
+                            text = "Unduh",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary
                         )
@@ -749,9 +730,8 @@ fun EntryScreen(
     }
 
     if (showUpdateDialog && availableUpdate != null) {
-        val isDownloading = updateDownloadState is UpdateDownloadState.Downloading
         AlertDialog(
-            onDismissRequest = { if (!isDownloading) onDismissUpdateDialog() },
+            onDismissRequest = onDismissUpdateDialog,
             icon = {
                 Icon(
                     imageVector = Icons.Filled.SystemUpdate,
@@ -772,7 +752,7 @@ fun EntryScreen(
                         style = MaterialTheme.typography.bodyMedium
                     )
 
-                    if (availableUpdate.releaseNotes.isNotBlank() && updateDownloadState is UpdateDownloadState.Idle) {
+                    if (availableUpdate.releaseNotes.isNotBlank()) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant,
                             shape = RoundedCornerShape(10.dp),
@@ -787,121 +767,34 @@ fun EntryScreen(
                         }
                     }
 
-                    when (updateDownloadState) {
-                        is UpdateDownloadState.Idle -> Unit
-                        is UpdateDownloadState.Downloading -> {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (updateDownloadState.progress != null) {
-                                    LinearProgressIndicator(
-                                        progress = { updateDownloadState.progress },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(8.dp)
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .testTag("update_download_progress")
-                                    )
-                                } else {
-                                    LinearProgressIndicator(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(8.dp)
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .testTag("update_download_progress")
-                                    )
-                                }
-                                val downloadedMb = updateDownloadState.downloadedBytes / (1024f * 1024f)
-                                val downloadedText = "%.1f".format(downloadedMb)
-                                val speedText = formatDownloadSpeed(updateDownloadState.bytesPerSecond)
-                                val speedSuffix = if (speedText.isNotEmpty()) " · $speedText" else ""
-                                val progressText = if (updateDownloadState.totalBytes > 0L && updateDownloadState.progress != null) {
-                                    val totalMb = updateDownloadState.totalBytes / (1024f * 1024f)
-                                    val totalText = "%.1f".format(totalMb)
-                                    val pct = (updateDownloadState.progress * 100).toInt().coerceIn(0, 100)
-                                    "Mengunduh pembaruan... $pct% ($downloadedText / $totalText MB$speedSuffix)"
-                                } else {
-                                    "Mengunduh pembaruan... $downloadedText MB$speedSuffix"
-                                }
-                                Text(
-                                    text = progressText,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
-                        }
-                        is UpdateDownloadState.ReadyToInstall -> {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = if (updateDownloadState.needsInstallPermission) {
-                                        "Unduhan selesai! Ketuk 'Izinkan & Pasang' lalu aktifkan saklar 'Izinkan dari sumber ini' agar pemasangan berjalan otomatis."
-                                    } else {
-                                        "Berkas pembaruan siap dipasang. Ketuk 'Pasang Sekarang' bila jendela pemasangan belum muncul."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.padding(10.dp)
-                                )
-                            }
-                        }
-                        is UpdateDownloadState.Failed -> {
-                            ErrorBanner(message = updateDownloadState.message)
-                        }
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Tautan pembaruan akan dibuka di browser perangkat agar unduhan berjalan lebih cepat. Setelah selesai diunduh, ketuk berkas APK tersebut untuk memasang.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
                     }
                 }
             },
             confirmButton = {
-                when (updateDownloadState) {
-                    is UpdateDownloadState.Idle -> {
-                        Button(
-                            onClick = onStartUpdate,
-                            modifier = Modifier.testTag("download_update_button")
-                        ) {
-                            Text(if (availableUpdate.isDirectApk) "Perbarui Sekarang" else "Unduh Pembaruan")
-                        }
-                    }
-                    is UpdateDownloadState.Downloading -> {
-                        TextButton(
-                            onClick = onCancelUpdateDownload,
-                            modifier = Modifier.testTag("cancel_update_download_button")
-                        ) {
-                            Text("Batal")
-                        }
-                    }
-                    is UpdateDownloadState.ReadyToInstall -> {
-                        Button(
-                            onClick = onInstallUpdate,
-                            modifier = Modifier.testTag("install_update_button")
-                        ) {
-                            Text(
-                                if (updateDownloadState.needsInstallPermission) {
-                                    "Izinkan & Pasang"
-                                } else {
-                                    "Pasang Sekarang"
-                                }
-                            )
-                        }
-                    }
-                    is UpdateDownloadState.Failed -> {
-                        Button(
-                            onClick = onStartUpdate,
-                            modifier = Modifier.testTag("retry_update_button")
-                        ) {
-                            Text("Coba Lagi")
-                        }
-                    }
+                Button(
+                    onClick = onStartUpdate,
+                    modifier = Modifier.testTag("download_update_button")
+                ) {
+                    Text("Unduh di Browser")
                 }
             },
             dismissButton = {
-                if (!isDownloading) {
-                    TextButton(
-                        onClick = onDismissUpdateDialog,
-                        modifier = Modifier.testTag("dismiss_update_button")
-                    ) {
-                        Text("Nanti")
-                    }
+                TextButton(
+                    onClick = onDismissUpdateDialog,
+                    modifier = Modifier.testTag("dismiss_update_button")
+                ) {
+                    Text("Nanti")
                 }
             }
         )
@@ -1196,17 +1089,5 @@ private fun ExamRuleItem(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-    }
-}
-
-private fun formatDownloadSpeed(bytesPerSecond: Long): String {
-    if (bytesPerSecond <= 0L) return ""
-    return when {
-        bytesPerSecond >= 1024L * 1024L -> {
-            val mbPerSec = bytesPerSecond / (1024f * 1024f)
-            "${"%.1f".format(mbPerSec)} MB/s"
-        }
-        bytesPerSecond >= 1024L -> "${bytesPerSecond / 1024L} KB/s"
-        else -> "$bytesPerSecond B/s"
     }
 }

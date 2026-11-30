@@ -12,8 +12,6 @@ import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
-import androidx.core.content.FileProvider
-import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -136,12 +134,6 @@ class MainActivity : ComponentActivity() {
                         is KioskCommand.OpenSecuritySettings -> {
                             openSecuritySettingsForPinning()
                         }
-                        is KioskCommand.InstallApk -> {
-                            installApkFile(command.apkFilePath)
-                        }
-                        is KioskCommand.OpenUnknownSourcesSettings -> {
-                            openUnknownSourcesSettings()
-                        }
                         is KioskCommand.OpenBrowserUrl -> {
                             openExternalUrl(command.url)
                         }
@@ -172,21 +164,9 @@ class MainActivity : ComponentActivity() {
                                 securityReport = uiState.securityReport,
                                 availableUpdate = uiState.availableUpdate,
                                 showUpdateDialog = uiState.showUpdateDialog,
-                                updateDownloadState = uiState.updateDownloadState,
                                 onOpenUpdateDialog = viewModel::openUpdateDialog,
                                 onDismissUpdateDialog = viewModel::dismissUpdateDialog,
-                                onStartUpdate = {
-                                    viewModel.startInAppUpdate(
-                                        cacheDir = cacheDir,
-                                        canRequestPackageInstalls = packageManager.canRequestPackageInstalls()
-                                    )
-                                },
-                                onCancelUpdateDownload = viewModel::cancelUpdateDownload,
-                                onInstallUpdate = {
-                                    viewModel.installDownloadedUpdate(
-                                        canRequestPackageInstalls = packageManager.canRequestPackageInstalls()
-                                    )
-                                },
+                                onStartUpdate = viewModel::startBrowserUpdate,
                                 onEntryModeSelected = viewModel::setEntryMode,
                                 onTokenChanged = viewModel::onTokenChanged,
                                 onResolveToken = viewModel::resolveManualToken,
@@ -255,7 +235,6 @@ class MainActivity : ComponentActivity() {
         val returnedFromSecuritySettings = awaitingSecuritySettingsReturn
         awaitingSecuritySettingsReturn = false
         refreshSecurityReport()
-        viewModel.syncInstallPermissionOnResume(packageManager.canRequestPackageInstalls())
         if (returnedFromSecuritySettings) {
             val latestState = viewModel.uiState.value
             if (latestState.stage is ExamStage.InProgress &&
@@ -364,40 +343,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun installApkFile(apkFilePath: String) {
-        try {
-            val file = File(apkFilePath)
-            if (!file.exists()) return
-            val contentUri = FileProvider.getUriForFile(
-                this,
-                "${BuildConfig.APPLICATION_ID}.fileprovider",
-                file
-            )
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(contentUri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun openUnknownSourcesSettings() {
-        try {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:$packageName")
-            )
-            startActivity(intent)
-        } catch (_: Exception) {
-            try {
-                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES))
-            } catch (_: Exception) {
-            }
-        }
-    }
-
     private fun openSecuritySettingsForPinning() {
         val state = viewModel.uiState.value
         if (state.stage !is ExamStage.InProgress || state.securityReport?.isLockTaskActive == true) return
@@ -425,6 +370,7 @@ class MainActivity : ComponentActivity() {
             }
             startActivity(intent)
         } catch (_: Exception) {
+            viewModel.notifyBrowserUnavailable()
         }
     }
 }
